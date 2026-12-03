@@ -1,0 +1,6 @@
+node_modules/
+dist/
+tools/demo-match/out/
+*.log
+.DS_Store
+.vite/

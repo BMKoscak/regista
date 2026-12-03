@@ -1,0 +1,44 @@
+{
+  "name": "regista",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free, open-source football video analysis in the browser: tag a match, draw on frames, export highlight reels.",
+  "license": "MIT",
+  "author": "BMKoscak (https://github.com/BMKoscak)",
+  "homepage": "https://bmkoscak.github.io/regista/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BMKoscak/regista.git"
+  },
+  "keywords": [
+    "football",
+    "soccer",
+    "video-analysis",
+    "sports-analytics",
+    "telestrator",
+    "coaching",
+    "highlights",
+    "webcodecs"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "demo:render": "python3 tools/demo-match/render.py"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "mediabunny": "^1.66.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
