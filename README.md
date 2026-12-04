@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://bmkoscak.github.io/regista/"><b>Open Regista</b></a>
+  <a href="https://thebenn.me/regista/"><b>Open Regista</b></a>
   &nbsp;|&nbsp;
-  <a href="https://bmkoscak.github.io/regista/?demo">Try the demo match</a>
+  <a href="https://thebenn.me/regista/?demo">Try the demo match</a>
   &nbsp;|&nbsp;
   <a href="#run-it-yourself">Run it yourself</a>
 </p>
@@ -51,7 +51,7 @@ Regista is meant for them: open a match, tag it in real time, and send the team 
 
 ## How to use it
 
-1. Open [Regista](https://bmkoscak.github.io/regista/) and drop a match video on the centre spot, paste a link, or start with the demo match.
+1. Open [Regista](https://thebenn.me/regista/) and drop a match video on the centre spot, paste a link, or start with the demo match.
 2. Click **Set kick-off** under the video when the referee starts each half. Clips then show the match minute and the match sheet can split by half.
 3. Add both squads under **Squads**. Pasting a team sheet with one `7 Name` per line is the quickest way.
 4. Play the match and press tag keys as things happen. Type the shirt number right after a tag if you want the player on it.
@@ -79,7 +79,7 @@ Tag keys, colours and clip lengths are editable under **Edit tags**. There are t
 
 ## Links and YouTube
 
-Paste a link on the start screen, or open `https://bmkoscak.github.io/regista/?video=<link>` to send someone straight into a match.
+Paste a link on the start screen, or open `https://thebenn.me/regista/?video=<link>` to send someone straight into a match.
 
 YouTube links (watch, `youtu.be`, Shorts, live and embed links) plays inside Regista through YouTube's embedded player. Tagging, drawing, playlists, squads and the match sheet all work, and the project reopens from the link. Reel export does not: YouTube does not allow other sites to read its video frames, and downloading videos breaks YouTube's terms. For YouTube projects the export dialog gives you two options instead. You can copy the clips as timestamped YouTube links for a team chat, or open your own copy of the match file and export from that, keeping all your tags. Frame stepping on YouTube is approximate and the fastest speed is 2×.
 

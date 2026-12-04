@@ -5,7 +5,7 @@
   "description": "Free, open-source football video analysis in the browser: tag a match, draw on frames, export highlight reels.",
   "license": "MIT",
   "author": "BMKoscak (https://github.com/BMKoscak)",
-  "homepage": "https://bmkoscak.github.io/regista/",
+  "homepage": "https://thebenn.me/regista/",
   "repository": {
     "type": "git",
     "url": "https://github.com/BMKoscak/regista.git"
