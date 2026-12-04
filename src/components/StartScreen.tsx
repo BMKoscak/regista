@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { importProjectFile, openDemo, openLink, openRecent, openVideo } from '../lib/actions';
 import { deleteProject, listProjects } from '../lib/persist';
-import { toast } from '../lib/store';
+import { store, toast } from '../lib/store';
+import { runAnalysis } from '../lib/analysis';
 import { Project } from '../lib/types';
 import { Github, Mark, Play, Trash } from './Icons';
 import { LinkForm } from './LinkForm';
@@ -47,7 +48,9 @@ export function StartScreen() {
   const projRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    listProjects().then(setRecent).catch(() => setRecent([]));
+    listProjects()
+      .then(setRecent)
+      .catch(() => setRecent([]));
   }, []);
 
   // Shareable entry points: ?demo opens the demo match, ?video=<link> opens a YouTube or video link.
@@ -57,13 +60,17 @@ export function StartScreen() {
     if (!q.has('demo') && !video) return;
     history.replaceState(null, '', location.pathname);
     if (video) openLink(video);
-    else demo();
+    else demo(q.get('demo') === 'scan');
   }, []);
 
-  async function demo() {
+  async function demo(scan = false) {
     setLoadingDemo(true);
     try {
-      await openDemo();
+      await openDemo(scan);
+      if (scan) {
+        store.set({ clipTab: 'suggested' });
+        runAnalysis();
+      }
     } catch {
       toast('The demo match could not be loaded. Check your connection and try again.', 'error');
       setLoadingDemo(false);
@@ -104,8 +111,8 @@ export function StartScreen() {
               Cut the film.
             </h1>
             <p className="hero-copy">
-              Tag a football match as you watch, draw on any frame, and export highlight reels for your team. It runs in your browser and your video
-              never leaves this computer.
+              Let Regista find the goals, chances and fouls, or tag the match yourself as you watch. Draw on any frame, follow a player, and export highlight reels. It all runs in
+              your browser, and your video never leaves this computer.
             </p>
           </div>
           <button className="centre-spot" onClick={() => pickVideo(fileRef)} aria-label="Open a match video">
@@ -118,8 +125,11 @@ export function StartScreen() {
                 Open match video
               </button>
               <LinkForm />
-              <button className="btn" onClick={demo} disabled={loadingDemo}>
+              <button className="btn" onClick={() => demo()} disabled={loadingDemo}>
                 {loadingDemo ? 'Loading the demo match…' : 'Try the demo match'}
+              </button>
+              <button className="btn btn-ghost" onClick={() => demo(true)} disabled={loadingDemo} title="Opens the demo with no tags and lets the match scan find the moments">
+                Watch it analyse the demo
               </button>
               <button className="btn btn-ghost" onClick={() => projRef.current?.click()}>
                 Open a project file

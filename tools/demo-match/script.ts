@@ -30,17 +30,28 @@ function setupSecondHalf(s: Sim) {
   s.homeDir = -1; // ends swapped: home now attacks -x
   s.half = 2;
   s.possession = 'away';
-  s.periods.push({ label: '2nd half', videoTime: s.t, matchClock: 67 * 60 + 30 });
+  s.periods.push({ label: '2nd half', videoTime: s.t, matchClock: 45 * 60 });
   s.netBulge = null;
   s.ball.inNet = false;
   s.ball.flight = null;
-  s.placeAtFormation(-8);
-  const a6 = s.p('A6');
-  a6.pos = v(-9, 5);
-  s.ball.owner = 'A6';
-  s.ball.pos = v(-8.4, 5);
-  s.cam.x = -4;
-  s.cam.y = 4;
+  // Kick-off line-up: everyone in their own half, the defending side outside the centre circle.
+  for (const p of s.players) {
+    const d = s.dir(p.team);
+    const depth = p.gk ? 50 : 2 + ((1 - p.base.x) / 2) * 32 + (p.team === 'home' ? 8 : 0);
+    p.pos = v(-d * depth, p.gk ? 0 : p.base.y * 30 * d);
+    p.vel = v(0, 0);
+    p.target = null;
+    p.lean = 0;
+    p.arms = 0;
+  }
+  const a9 = s.p('A9');
+  a9.pos = v(-0.5, 0.6);
+  const a10 = s.p('A10');
+  a10.pos = v(-1.2, -2.2);
+  s.ball.owner = 'A9';
+  s.ball.pos = v(0, 0);
+  s.cam.x = 0;
+  s.cam.y = 0;
 }
 
 export function buildScript(): Step[] {
@@ -102,12 +113,17 @@ export function buildScript(): Step[] {
     pass('H7', 'H9', { target: v(40.6, 0.4), apex: 2.4, speed: 23, runSpeed: 9.5 }),
     shot('H9', -1.9, 0.55, 'goal', { tags: [{ tag: 'Shot', team: H, player: 'H9' }] }),
     celebrate('H9', v(50, -31.5), 4.4),
-    whistle(),
-    wait(0.6),
+    wait(1.0),
+    whistle(true), // half-time
+    wait(2.0),
     transition('2nd half', setupSecondHalf),
 
-    // Second half: Northgate attack +x now.
-    wait(0.7, [{ tag: 'Build-up', team: A, player: 'A6' }]),
+    // Second half: Northgate kick off and attack +x now.
+    wait(1.6),
+    whistle(),
+    wait(0.5),
+    pass('A9', 'A6', { lead: 0 }),
+    wait(0.4, [{ tag: 'Build-up', team: A, player: 'A6' }]),
     pass('A6', 'A11', { lead: 3 }),
     dribble('A11', near('A11', 6, -1), 6),
     pass('A11', 'A10', { lead: 2.5 }),

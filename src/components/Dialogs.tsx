@@ -8,6 +8,7 @@ import { RESERVED_KEYS, TAG_PRESETS } from '../lib/templates';
 import { parseClock, timecode } from '../lib/time';
 import { uid } from '../lib/types';
 import { Close, Plus, Trash } from './Icons';
+import { ScanDialog } from './Suggestions';
 
 function Dialog({ title, children, foot, wide, onClose }: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -45,6 +46,7 @@ export function Dialogs() {
   if (d === 'clock') return <ClockDialog onClose={close} />;
   if (d === 'shortcuts') return <ShortcutsDialog onClose={close} />;
   if (d === 'project') return <ProjectDialog onClose={close} />;
+  if (d === 'scan') return <ScanDialog onClose={close} />;
   return null;
 }
 
@@ -489,6 +491,13 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         <dt><K k="Esc" /></dt><dd>Stop the playlist, clear the selection, or leave drawing</dd>
         <dt><K k="Ctrl" /><K k="Z" /></dt><dd>Undo (add Shift to redo)</dd>
         <dt><K k="Ctrl" /><K k="S" /></dt><dd>Save the project file</dd>
+      </dl>
+      <h3 className="h-cond" style={{ margin: '6px 0 0', fontSize: 18 }}>Reviewing suggestions</h3>
+      <dl className="shortcuts">
+        <dt><K k="↑" /><K k="↓" /></dt><dd>Previous or next suggestion</dd>
+        <dt><K k="Enter" /></dt><dd>Add it as a clip for the team Regista picked</dd>
+        <dt><K k="Shift" /><K k="Enter" /></dt><dd>Add it for the other team</dd>
+        <dt><K k="Delete" /></dt><dd>Skip it</dd>
       </dl>
       <h3 className="h-cond" style={{ margin: '6px 0 0', fontSize: 18 }}>Your tags</h3>
       <dl className="shortcuts">

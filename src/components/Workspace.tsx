@@ -12,6 +12,9 @@ import { Dialogs } from './Dialogs';
 import { SquadsView } from './SquadsView';
 import { MatchSheet } from './MatchSheet';
 import { handleDrop, pickVideo } from './StartScreen';
+import { ScanButton } from './Suggestions';
+import { AnalystView } from './Analyst';
+import { acceptSuggestion, moveSuggestion, skipSuggestion } from '../lib/analysis';
 
 const RATES = [0.25, 0.5, 1, 1.5, 2, 4];
 
@@ -62,6 +65,27 @@ function onKey(e: KeyboardEvent) {
       e.preventDefault();
     }
     return;
+  }
+
+  // Reviewing suggestions: arrows move, Enter adds, Delete skips.
+  if (s.clipTab === 'suggested') {
+    const sg = s.project.analysis?.suggestions.find((x) => x.id === s.selectedSuggestionId && x.status === 'open');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveSuggestion(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (sg && e.key === 'Enter') {
+      e.preventDefault();
+      const side = sg.team ?? 'home';
+      acceptSuggestion(sg.id, e.shiftKey ? (side === 'home' ? 'away' : 'home') : side);
+      return;
+    }
+    if (sg && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      skipSuggestion(sg.id);
+      return;
+    }
   }
 
   switch (e.key) {
@@ -127,6 +151,7 @@ function onKey(e: KeyboardEvent) {
 
 const TABS: { id: View; label: string }[] = [
   { id: 'analyse', label: 'Analyse' },
+  { id: 'analyst', label: 'Analyst' },
   { id: 'squads', label: 'Squads' },
   { id: 'sheet', label: 'Match sheet' },
 ];
@@ -172,6 +197,7 @@ export function Workspace() {
           <button className="icon-btn" onClick={() => store.set({ dialog: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
             <Keyboard />
           </button>
+          <ScanButton />
           <button className="btn btn-ghost" onClick={exportProjectFile} title="Save tags, squads and drawings as a file (Ctrl+S)">
             <Download /> Save project
           </button>
@@ -196,6 +222,7 @@ export function Workspace() {
           </section>
         </div>
       )}
+      {view === 'analyst' && <AnalystView />}
       {view === 'squads' && <SquadsView />}
       {view === 'sheet' && <MatchSheet />}
       <input ref={fileRef} type="file" accept="video/*,.mkv" hidden onChange={(e) => e.target.files?.[0] && openVideo(e.target.files[0])} />

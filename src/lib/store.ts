@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { DrawingKind, MatchEvent, Project, Side } from './types';
+import type { ScanState } from './analysis';
 
-export type View = 'analyse' | 'squads' | 'sheet';
-export type Dialog = null | 'export' | 'tags' | 'clock' | 'shortcuts' | 'project';
-export type Tool = DrawingKind | 'select';
+export type View = 'analyse' | 'analyst' | 'squads' | 'sheet';
+export type Dialog = null | 'export' | 'tags' | 'clock' | 'shortcuts' | 'project' | 'scan';
+export type Tool = DrawingKind | 'select' | 'follow';
 
 export interface Filters {
   tags: string[];
@@ -50,6 +51,14 @@ export interface AppState {
   future: Project[];
   /** Digits typed after tagging, used to attach a shirt number to the last event. */
   numberBuffer: string;
+  /** A match scan in progress. */
+  scan: ScanState | null;
+  selectedSuggestionId: string | null;
+  clipTab: 'clips' | 'suggested';
+  /** Mark the players the picture analysis can see on the paused frame. */
+  showPlayers: boolean;
+  /** A player being followed through the video, as a fraction done. */
+  following: { fraction: number } | null;
 }
 
 export const emptyFilters: Filters = { tags: [], team: 'all', playerId: null, period: 'all', query: '' };
@@ -71,6 +80,11 @@ const initial: AppState = {
   past: [],
   future: [],
   numberBuffer: '',
+  scan: null,
+  selectedSuggestionId: null,
+  clipTab: 'clips',
+  showPlayers: false,
+  following: null,
 };
 
 type Listener = () => void;
@@ -151,6 +165,8 @@ export function loadProject(p: Project, media: Media | null) {
     future: [],
     selectedEventId: null,
     selectedDrawingId: null,
+    selectedSuggestionId: null,
+    clipTab: 'clips',
     drawMode: false,
     filters: emptyFilters,
     checked: [],

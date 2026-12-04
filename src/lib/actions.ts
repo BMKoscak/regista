@@ -76,7 +76,8 @@ export async function openRecent(id: string) {
   loadProject(p, null);
 }
 
-export async function openDemo() {
+/** Open the generated demo match. `untagged` leaves out the clips so the match scan can find them. */
+export async function openDemo(untagged = false) {
   player.time = 0;
   const base = import.meta.env.BASE_URL;
   const [meta, blob] = await Promise.all([
@@ -124,6 +125,12 @@ export async function openDemo() {
     })
     .filter(Boolean) as MatchEvent[];
   p.telestrations = meta.telestrations;
+  if (untagged) {
+    p.title = 'Riverside v Northgate (untagged)';
+    p.events = [];
+    p.periods = [];
+    p.telestrations = [];
+  }
   loadProject(p, { kind: 'file', url, blob, name: 'demo-match.mp4' });
 }
 

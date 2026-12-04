@@ -5,6 +5,7 @@ import {
   QUALITY_HIGH, UrlSource, WebMOutputFormat, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec,
 } from 'mediabunny';
 import { renderDrawings } from './draw';
+import { renderTrackers } from './track';
 import { playerLabel, reelPlan, telesInRange, END_S, TITLE_S } from './clips';
 import { minuteLabel } from './time';
 import { MatchEvent, Project } from './types';
@@ -144,6 +145,7 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, W, H);
         if (wc) ctx.drawImage(wc.canvas, 0, 0);
+        renderTrackers(ctx, p.trackers, stamps[k], W, H);
         const fade = o.fades ? Math.min(1, (k + 1) / FADE_FRAMES, (n - k) / FADE_FRAMES) : 1;
         if (o.captions) drawCaption(ctx, W, H, p, e, k / fps, o.title);
         if (fade < 1) {

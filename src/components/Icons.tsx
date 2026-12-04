@@ -60,3 +60,16 @@ export function Mark(p: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+/** Sound wave crossing an eye: the scan listens and watches. */
+export const Scan: I = (p) => (
+  <svg {...base(p)}><path d="M2 12h3l2-5 3 10 3-8 2 6 2-3h5" /></svg>
+);
+export const Swap: I = (p) => <svg {...base(p)}><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /></svg>;
+export const Players: I = (p) => (
+  <svg {...base(p)}><ellipse cx="7" cy="18" rx="4" ry="1.6" /><ellipse cx="17" cy="15" rx="4" ry="1.6" /><path d="M7 16V9M17 13V6" /></svg>
+);
+export const Follow: I = (p) => (
+  <svg {...base(p)}><ellipse cx="17" cy="17" rx="4" ry="1.8" /><path d="M3 20c2-1 3-3 5-5s4-3 7-2.5" strokeDasharray="2 3" /></svg>
+);
+export const Spark: I = (p) => <svg {...base(p)}><path d="M4 18l5-6 4 3 7-9" /><circle cx="20" cy="6" r="1.5" fill="currentColor" stroke="none" /></svg>;
+export const Send: I = (p) => <svg {...base(p)}><path d="M5 12h13M13 6l6 6-6 6" /></svg>;

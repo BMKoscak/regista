@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { selectEvent, updateEvent } from '../lib/actions';
 import { player, useTime } from '../lib/player';
 import { store, useApp } from '../lib/store';
+import { openSuggestions, selectSuggestion } from '../lib/analysis';
 import { matchClockAt, timecode } from '../lib/time';
 import { Fit, Minus, Plus } from './Icons';
 
@@ -24,6 +25,7 @@ function niceStep(secondsPerPx: number) {
 export function Timeline() {
   const project = useApp((s) => s.project!);
   const selected = useApp((s) => s.selectedEventId);
+  const selectedSugg = useApp((s) => s.selectedSuggestionId);
   const time = useTime();
   const duration = project.video?.duration || player.duration || 60;
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -53,6 +55,14 @@ export function Timeline() {
   }, [time]);
 
   const tags = project.tags;
+  const ghosts = openSuggestions(project)
+    .map((sg) => {
+      const lane = tags.findIndex((t) => t.name.toLowerCase() === sg.tag.toLowerCase());
+      if (lane < 0) return null;
+      const tag = tags[lane];
+      return { id: sg.id, lane, team: sg.team, start: Math.max(0, sg.time - tag.pre), end: sg.time + tag.post, time: sg.time };
+    })
+    .filter((g): g is NonNullable<typeof g> => g !== null);
   const laneH = Math.max(12, Math.min(26, (size.h - RULER_H - 4) / Math.max(1, tags.length)));
   const plotW = Math.max(10, size.w - LABEL_W - 8);
   const xOf = (t: number) => LABEL_W + ((t - view.start) / (view.end - view.start)) * plotW;
@@ -66,7 +76,17 @@ export function Timeline() {
     c.height = size.h * dpr;
     const ctx = c.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const C = { night: css('--night'), tunnel: css('--tunnel'), chalk: css('--chalk'), chalk2: css('--chalk-2'), flood: css('--flood'), mist: css('--mist'), bib: css('--bib'), marker: css('--marker') };
+    const C = {
+      flood2: css('--flood-2'),
+      night: css('--night'),
+      tunnel: css('--tunnel'),
+      chalk: css('--chalk'),
+      chalk2: css('--chalk-2'),
+      flood: css('--flood'),
+      mist: css('--mist'),
+      bib: css('--bib'),
+      marker: css('--marker'),
+    };
     ctx.clearRect(0, 0, size.w, size.h);
     ctx.font = '500 12px Barlow';
     ctx.textBaseline = 'middle';
@@ -74,6 +94,24 @@ export function Timeline() {
     // Ruler.
     ctx.fillStyle = C.night;
     ctx.fillRect(0, 0, size.w, RULER_H);
+    // Crowd noise from the scan, as a faint ridge along the ruler.
+    const ex = project.analysis?.excitement;
+    if (ex?.length) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(LABEL_W, 0, plotW + 8, RULER_H);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), RULER_H);
+      const s0 = Math.max(0, Math.floor(view.start) - 1);
+      const s1 = Math.min(ex.length - 1, Math.ceil(view.end) + 1);
+      for (let t = s0; t <= s1; t++) ctx.lineTo(xOf(t + 0.5), RULER_H - Math.max(0, Math.min(1, ex[t] / 14)) * (RULER_H - 4));
+      ctx.lineTo(xOf(s1 + 1), RULER_H);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(198,244,50,0.13)';
+      ctx.fill();
+      ctx.restore();
+    }
     const step = niceStep((view.end - view.start) / plotW);
     const first = Math.ceil(view.start / step) * step;
     ctx.strokeStyle = C.chalk;
@@ -165,6 +203,26 @@ export function Timeline() {
         ctx.lineWidth = 1;
       }
     }
+    // Suggestions as dashed outlines where the clip would go.
+    ctx.globalAlpha = 1;
+    for (const g of ghosts) {
+      const x0 = xOf(g.start);
+      const x1 = xOf(g.end);
+      if (x1 < LABEL_W || x0 > size.w) continue;
+      const y = RULER_H + g.lane * laneH + (g.team === 'away' ? laneH / 2 : 2);
+      const h = g.team ? laneH / 2 - 2 : laneH - 4;
+      const on = g.id === selectedSugg || g.id === hoverId;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = on ? C.bib : g.team ? project.teams[g.team].color : C.mist;
+      ctx.lineWidth = on ? 2 : 1.25;
+      ctx.beginPath();
+      ctx.roundRect(x0 + 0.5, y + 0.5, Math.max(3, x1 - x0) - 1, h - 1, 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      ctx.fillStyle = on ? C.bib : C.flood2;
+      ctx.fillRect(xOf(g.time) - 0.5, y + 2, 1.5, h - 4);
+    }
     ctx.restore();
     ctx.globalAlpha = 1;
 
@@ -192,8 +250,8 @@ export function Timeline() {
     const lane = Math.floor((y - RULER_H) / laneH);
     const tag = tags[lane];
     if (!tag) return null;
-    const half = (y - RULER_H - lane * laneH) < laneH / 2 ? 'home' : 'away';
-    let best = null as null | { id: string; edge: 'start' | 'end' | null };
+    const half = y - RULER_H - lane * laneH < laneH / 2 ? 'home' : 'away';
+    let best = null as null | { id: string; edge: 'start' | 'end' | null; ghost?: true };
     for (const e of project.events) {
       if (e.tagId !== tag.id || e.team !== half) continue;
       const x0 = xOf(e.start);
@@ -203,7 +261,14 @@ export function Timeline() {
         if (!best || e.id === selected) best = { id: e.id, edge };
       }
     }
-    return best;
+    if (best) return best;
+    // Then suggestions, which sit in the same lanes.
+    for (const g of ghosts) {
+      if (g.lane !== lane) continue;
+      if (g.team && g.team !== half) continue;
+      if (x >= xOf(g.start) - 4 && x <= Math.max(xOf(g.start) + 3, xOf(g.end)) + 4) return { id: g.id, edge: null, ghost: true as const };
+    }
+    return null;
   };
 
   const local = (e: React.PointerEvent | React.WheelEvent) => {
@@ -223,6 +288,11 @@ export function Timeline() {
       }
     }
     const h = hit(x, y);
+    if (h?.ghost) {
+      store.set({ clipTab: 'suggested' });
+      selectSuggestion(h.id);
+      return;
+    }
     if (h) {
       const ev = project.events.find((q) => q.id === h.id)!;
       store.set({ selectedEventId: h.id });
@@ -242,7 +312,7 @@ export function Timeline() {
     if (!d) {
       const h = hit(x, y);
       setHoverId(h?.id ?? null);
-      canvasRef.current!.style.cursor = h?.edge ? 'ew-resize' : h ? 'grab' : x >= LABEL_W ? 'text' : 'default';
+      canvasRef.current!.style.cursor = h?.ghost ? 'pointer' : h?.edge ? 'ew-resize' : h ? 'grab' : x >= LABEL_W ? 'text' : 'default';
       return;
     }
     if (d.kind === 'scrub') player.seek(tOf(x));
@@ -306,7 +376,16 @@ export function Timeline() {
         <span className="spacer" />
       </div>
       <div className="tl-canvas" ref={wrapRef}>
-        <canvas ref={canvasRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHoverId(null)} onWheel={onWheel} aria-label="Timeline of tagged clips" role="img" />
+        <canvas
+          ref={canvasRef}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerLeave={() => setHoverId(null)}
+          onWheel={onWheel}
+          aria-label="Timeline of tagged clips"
+          role="img"
+        />
       </div>
     </>
   );

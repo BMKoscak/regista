@@ -13,7 +13,8 @@ Open the printed URL and click **Try the demo match** to get a project with clip
 
 - Run `npm run build`. It type-checks and builds.
 - Try the change with the demo match in Chrome, and in Firefox if it touches playback or export.
-- Keep the video on the user's machine. Features that upload video or call a server will not be merged.
+- Keep the video on the user's machine. Features that upload video or call a server will not be merged. That includes language models: they run in the browser or through a local Ollama.
+- If you change the match scan, run it on the demo match and compare with its events (`public/demo/demo-match.json`). A rule that finds more on the demo but suggests nonsense on real footage is not an improvement.
 - Match the interface voice: short sentences, plain verbs, buttons that say what they do ("Export reel", "Save project").
 
 ## Good first issues
@@ -21,6 +22,7 @@ Open the printed URL and click **Try the demo match** to get a project with clip
 - Vimeo links, following the pattern in `src/lib/youtube.ts`.
 - More tag templates for other sports in `src/lib/templates.ts`.
 - Translations of the interface text.
+- New detection rules in `src/analysis/detect.ts`, for example saves (a chance with no roar, then a goal kick or corner).
 
 ## Reporting a bug
 

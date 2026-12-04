@@ -3,7 +3,7 @@
   "fps": 25,
   "width": 1280,
   "height": 720,
-  "duration": 66.76,
+  "duration": 72.64,
   "teams": {
     "home": {
       "name": "Riverside",
@@ -138,8 +138,8 @@
     },
     {
       "label": "2nd half",
-      "videoTime": 35.83000000000144,
-      "matchClock": 4050
+      "videoTime": 38.24000000000096,
+      "matchClock": 2700
     }
   ],
   "events": [
@@ -216,55 +216,55 @@
       "player": "H9"
     },
     {
-      "t": 36.68,
+      "t": 42.96,
       "tag": "Build-up",
       "team": "away",
       "player": "A6"
     },
     {
-      "t": 43.04,
+      "t": 48.96,
       "tag": "Foul",
       "team": "home",
       "player": "H6"
     },
     {
-      "t": 49.37,
+      "t": 55.29,
       "tag": "Free kick",
       "team": "away",
       "player": "A10"
     },
     {
-      "t": 49.37,
+      "t": 55.29,
       "tag": "Shot",
       "team": "away",
       "player": "A10"
     },
     {
-      "t": 55.9,
+      "t": 61.88,
       "tag": "Press",
       "team": "away",
       "player": "A9"
     },
     {
-      "t": 57.4,
+      "t": 63.32,
       "tag": "Ball lost",
       "team": "home",
       "player": "H4"
     },
     {
-      "t": 57.4,
+      "t": 63.32,
       "tag": "Ball won",
       "team": "away",
       "player": "A8"
     },
     {
-      "t": 60.33,
+      "t": 66.21,
       "tag": "Shot",
       "team": "away",
       "player": "A10"
     },
     {
-      "t": 60.74,
+      "t": 66.62,
       "tag": "Goal",
       "team": "away",
       "player": "A10"
@@ -361,7 +361,7 @@
     },
     {
       "id": "d7",
-      "time": 56.36,
+      "time": 62.32,
       "hold": 3,
       "drawings": [
         {
@@ -369,8 +369,8 @@
           "kind": "spotlight",
           "pts": [
             [
-              0.5999,
-              0.5847
+              0.6005,
+              0.585
             ]
           ],
           "size": 0.018,
@@ -381,8 +381,8 @@
           "kind": "spotlight",
           "pts": [
             [
-              0.4226,
-              0.5726
+              0.4208,
+              0.5706
             ]
           ],
           "size": 0.018,
@@ -393,16 +393,16 @@
           "kind": "pass",
           "pts": [
             [
-              0.7703,
-              0.5933
+              0.7716,
+              0.5942
             ],
             [
-              0.6862,
-              0.5559
+              0.6921,
+              0.554
             ],
             [
-              0.492,
-              0.5211
+              0.513,
+              0.5115
             ]
           ],
           "color": "#FF5C26"
@@ -412,12 +412,12 @@
           "kind": "run",
           "pts": [
             [
-              0.4226,
-              0.5726
+              0.4208,
+              0.5706
             ],
             [
-              0.6265,
-              0.556
+              0.6373,
+              0.5513
             ]
           ],
           "color": "#FFD23F"
@@ -427,8 +427,8 @@
           "kind": "text",
           "pts": [
             [
-              0.3791,
-              0.4381
+              0.3994,
+              0.4301
             ]
           ],
           "text": "Northgate leave the pass into midfield open, then jump it",

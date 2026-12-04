@@ -6,29 +6,62 @@
 
 <p align="center">
   Football video analysis that runs in your browser.<br>
-  Tag a match as you watch, draw on any frame, and export highlight reels for your team.
+  It watches the match, suggests what to tag, follows players and writes up what it found.
 </p>
 
 <p align="center">
   <a href="https://thebenn.me/regista/"><b>Open Regista</b></a>
   &nbsp;|&nbsp;
-  <a href="https://thebenn.me/regista/?demo">Try the demo match</a>
+  <a href="https://thebenn.me/regista/?demo=scan">Watch it analyse the demo</a>
+  &nbsp;|&nbsp;
+  <a href="https://thebenn.me/regista/?demo">Open the tagged demo</a>
   &nbsp;|&nbsp;
   <a href="#run-it-yourself">Run it yourself</a>
 </p>
 
 <p align="center">
-  <img src="docs/regista-demo.gif" alt="Playing the demo match: playback holds on a drawn frame with a pass arrow, a run and a spotlight, then a goal is tagged with one key and the match sheet updates to 1-1" width="880">
+  <img src="docs/regista-analyse.gif" alt="The untagged demo match is scanned in a few seconds. Ten suggested moments appear with a reason and a confidence each, three are added with the Enter key, the second-half kick-off goes on the match clock, and the Analyst page shows the momentum chart and findings" width="880">
 </p>
 
-Your video never leaves your computer. There is no account, no upload and no server. Regista reads the file with the browser's own video decoder, keeps your tags in local storage, and builds reels on your machine.
+Your video never leaves your computer. There is no account, no upload and no server. Regista reads the file with the browser's own video decoder, analyses it on your machine, keeps your tags in local storage, and builds reels locally. The optional language model runs on your computer too.
 
 The name comes from the *regista*, the deep-lying playmaker who reads the game and directs it. In Italian the word also means film director.
+
+## What it works out on its own
+
+Click **Analyse match** and Regista goes through the whole video in a background thread. A full match takes a few minutes on a laptop.
+
+- It listens. Crowd noise is measured against a slowly moving baseline, so a roar stands out whether the stadium is full or half empty. A long, high roar with close-ups and replays after it is a goal. A short rise is a chance. The referee's whistle is picked out by the narrow band of pitch it sits in, and a whistle followed by stopped play becomes a foul and then a free kick.
+- It watches. Every frame is split into grass and not grass, players are found as upright shapes on the pitch, and their shirt colours are grouped into two teams. Camera movement shows fast breaks (a long, quick sweep in one direction), and both teams standing in their own halves is a kick-off.
+- It suggests rather than decides. Each suggestion has a confidence and a plain reason ("Crowd roar 16 dB above normal for 3 s, followed by replays and a restart whistle"). Arrow keys move through them, `Enter` adds one as a clip for the team Regista picked, `Shift`+`Enter` adds it for the other team and `Delete` skips it. Suggestions that match a clip you already tagged are left out. They also show on the timeline as dashed outlines, with the crowd noise drawn along the ruler.
+- It works out which team is which. Shirt colours are matched to your team colours, and the kick-off line-up tells it which way each team attacks, so most suggestions arrive with the right team already picked. If it gets the shirts the wrong way round, one click swaps them.
+- It marks players. The players button under the video rings every player it can see on the paused frame in their team's colour.
+- It follows a player. Pick **Follow player** in the drawing tools and click a player's feet. Regista follows them to the end of the clip, keeping to the shirt colour it saw first and stopping at a camera cut. The ring, a fading trail and the player's name show during playback and in exported reels.
+
+On the generated demo match it finds both goals, all four shots, the foul, the free kick, a fast break and the second-half kick-off, with nothing wrong in its list. Real broadcasts are harder: crowds differ, commentators shout and directors cut away. Treat the suggestions as a quick first pass that you check, not a finished analysis. Corners, saves and anything that happens quietly are often missed.
+
+### The analyst
+
+The **Analyst** tab turns your clips (hand tagged or accepted from the scan) into findings, each linked to the clips behind it: how each goal came about, finishing, what followed winning the ball, how often the press worked, fast breaks, set pieces, costly losses of the ball and fouls, the best spell of each side, the most involved player, territory and the loudest moments. A momentum chart shows each team's attacking moments across the match with the crowd noise under it. Click a bar or a finding to watch those clips.
+
+A local language model can then write a match report and answer questions such as "How did Northgate create their chances?". It only gets the findings and the clip log, and it cites findings by number, so every claim can be checked against the video. There are two ways to run it:
+
+- In the browser with [WebLLM](https://github.com/mlc-ai/web-llm). Needs WebGPU (Chrome or Edge). The default model, Qwen 2.5 1.5B, is about a 1 GB download the first time and is then kept by the browser. Llama 3.2 1B and 3B are offered as lighter and stronger options.
+- With [Ollama](https://ollama.com) on the same computer. Start it with the page allowed as an origin, then pick any model you have pulled:
+
+  ```bash
+  OLLAMA_ORIGINS=https://thebenn.me ollama serve
+  ```
+
+  On Windows, run `setx OLLAMA_ORIGINS https://thebenn.me` and restart Ollama.
+
+Small models make mistakes, which is why the findings are worked out by rules first and the model only writes them up.
 
 ## What you can do with it
 
 - Tag the match as it plays. Every tag has one key: `s` tags a shot for the home team and `Shift`+`S` tags one for the away team. Type a shirt number straight after and the player is attached. Each tag keeps a few seconds before and after the moment you pressed it, and you can change those per tag.
 - Find any moment again. Clips sit on a timeline with one lane per tag, home clips on top and away clips underneath, so the shape of the match is visible at a glance. Filter the clip list by tag, team, player, half or a word from your notes, then play the result back as a playlist.
+- Let the scan do the first pass, then fix and add to what it found.
 - Draw on the frame. Pass arrows, dashed run arrows (bend either by dragging its middle), broadcast-style spotlights, shaded zones, lines linking players, freehand and labels. During playback Regista holds on a drawn frame while the drawings animate in, which works well on a projector in the dressing room.
 - Export highlight reels. Pick clips with filters or ticks and Regista renders one MP4 with a title card, a caption on each clip (tag, team, player, minute and your note) and every drawn frame held and animated. Encoding uses WebCodecs, so it runs on your own computer, often faster than real time.
 - Read the match sheet. Team comparison per tag, a match-flow chart in five-minute blocks, the goals, and per-player counts for both squads. Download the events as CSV or a 1080 × 1350 match card image for the team chat.
@@ -37,11 +70,19 @@ The name comes from the *regista*, the deep-lying playmaker who reads the game a
 
 ## Screenshots
 
-| Analyse | Match sheet |
+| Suggestions | Analyst |
 | --- | --- |
-| ![The analyse view: clip list, video with a telestration, tag pad and timeline](docs/analyse.png) | ![The match sheet: score, team comparison bars, match flow, goals and player tables](docs/match-sheet.png) |
-| **Export** | **Match card** |
-| ![The export dialog with reel options](docs/export.png) | ![A portrait match card image with score and team comparison](docs/match-card.png) |
+| ![The suggested tab: moments found by the scan with confidence, reason and add or skip buttons, and dashed outlines on the timeline](docs/suggestions.png) | ![The analyst page: momentum chart, numbered findings with watch buttons, and the match report panel](docs/analyst.png) |
+| **Following a player** | **Analyse** |
+| ![A followed player with a ring and name label while every other player is ringed in their team colour](docs/follow.png) | ![The analyse view: clip list, video with a telestration, tag pad and timeline](docs/analyse.png) |
+| **Match sheet** | **Export** |
+| ![The match sheet: score, team comparison bars, match flow, goals and player tables](docs/match-sheet.png) | ![The export dialog with reel options](docs/export.png) |
+
+Tagging and drawing by hand still works the way it always did:
+
+<p align="center">
+  <img src="docs/regista-demo.gif" alt="Playing the demo match: playback holds on a drawn frame with a pass arrow, a run and a spotlight, then a goal is tagged with one key and the match sheet updates to 1-1" width="720">
+</p>
 
 ## Why it exists
 
@@ -52,11 +93,11 @@ Regista is meant for them: open a match, tag it in real time, and send the team 
 ## How to use it
 
 1. Open [Regista](https://thebenn.me/regista/) and drop a match video on the centre spot, paste a link, or start with the demo match.
-2. Click **Set kick-off** under the video when the referee starts each half. Clips then show the match minute and the match sheet can split by half.
-3. Add both squads under **Squads**. Pasting a team sheet with one `7 Name` per line is the quickest way.
-4. Play the match and press tag keys as things happen. Type the shirt number right after a tag if you want the player on it.
-5. Pause on a moment worth explaining, click **Draw on frame**, and draw.
-6. Filter the clips you want and click **Export reel**.
+2. Set both team colours under **Squads** so the scan can tell the shirts apart, and add the players. Pasting a team sheet with one `7 Name` per line is the quickest way.
+3. Click **Analyse match**. While it runs you can keep working. When it finishes, review the **Suggested** tab and put any kick-off it found on the match clock. Without a scan, click **Set kick-off** under the video when the referee starts each half.
+4. Play the match and tag what the scan missed. Type the shirt number right after a tag if you want the player on it.
+5. Pause on a moment worth explaining, click **Draw on frame**, and draw or follow a player.
+6. Read the **Analyst** tab, filter the clips you want and click **Export reel**.
 
 ### Keyboard shortcuts
 
@@ -73,6 +114,9 @@ Regista is meant for them: open a match, tag it in real time, and send the team 
 | `Esc` | Stop the playlist, clear the selection, or leave drawing mode |
 | `Ctrl` + `Z` | Undo (`Ctrl` + `Shift` + `Z` to redo) |
 | `Ctrl` + `S` | Save the project file |
+| `↑` `↓` in the Suggested tab | Previous or next suggestion |
+| `Enter` / `Shift` + `Enter` | Add the suggestion for the picked team / the other team |
+| `Delete` in the Suggested tab | Skip the suggestion |
 | `?` | Show all shortcuts |
 
 Tag keys, colours and clip lengths are editable under **Edit tags**. There are templates for match analysis, training sessions and single-player highlight reels.
@@ -81,17 +125,19 @@ Tag keys, colours and clip lengths are editable under **Edit tags**. There are t
 
 Paste a link on the start screen, or open `https://thebenn.me/regista/?video=<link>` to send someone straight into a match.
 
-YouTube links (watch, `youtu.be`, Shorts, live and embed links) plays inside Regista through YouTube's embedded player. Tagging, drawing, playlists, squads and the match sheet all work, and the project reopens from the link. Reel export does not: YouTube does not allow other sites to read its video frames, and downloading videos breaks YouTube's terms. For YouTube projects the export dialog gives you two options instead. You can copy the clips as timestamped YouTube links for a team chat, or open your own copy of the match file and export from that, keeping all your tags. Frame stepping on YouTube is approximate and the fastest speed is 2×.
+YouTube links (watch, `youtu.be`, Shorts, live and embed links) play inside Regista through YouTube's embedded player. Tagging, drawing, playlists, squads, the match sheet and the Analyst tab all work, and the project reopens from the link. Reel export, the match scan and player tracking do not: YouTube does not allow other sites to read its video frames, and downloading videos breaks YouTube's terms. For YouTube projects the export dialog gives you two options instead. You can copy the clips as timestamped YouTube links for a team chat, or open your own copy of the match file and export from that, keeping all your tags. Frame stepping on YouTube is approximate and the fastest speed is 2×.
 
 Direct video links (a `.mp4` or `.webm` on a server, Dropbox share links) behave like local files. Reel export needs the server to allow cross-origin reads (CORS). When it does not, the video still plays and tags fine, and Regista tells you export is unavailable for that link.
 
 ## Browser support
 
-| | Tag and draw | Export reels | Reopen the last video automatically |
-| --- | --- | --- | --- |
-| Chrome, Edge (desktop) | Yes | Yes | Yes |
-| Firefox 130+ | Yes | Yes | No, pick the file again |
-| Safari 17+ | Yes | Depends on the version's WebCodecs support | No |
+| | Tag and draw | Match scan and export | Model in the browser | Reopen the last video automatically |
+| --- | --- | --- | --- | --- |
+| Chrome, Edge (desktop) | Yes | Yes | Yes | Yes |
+| Firefox 130+ | Yes | Yes | Only where WebGPU is on | No, pick the file again |
+| Safari 17+ | Yes | Depends on the version's WebCodecs support | Safari 26 and later | No |
+
+Ollama works from any of them.
 
 Reels are H.264 MP4 when the browser can encode it, with WebM as the fallback. Chrome on Linux cannot encode AAC audio, so reels made there carry Opus audio inside the MP4. They play in browsers, VLC and most phones.
 
@@ -110,12 +156,21 @@ npm run dev
 
 ### How it is built
 
-React and Vite for the interface, [Mediabunny](https://mediabunny.dev) for reading and writing video through WebCodecs, and canvas for the timeline, telestrator and reel graphics. There is no backend.
+React and Vite for the interface, [Mediabunny](https://mediabunny.dev) for reading and writing video through WebCodecs, and canvas for the timeline, telestrator and reel graphics. The match scan is hand-written signal processing and computer vision (an FFT, grass masks, connected components, k-means on shirt colours, block matching for camera pan) running in Web Workers. No detector model is downloaded for it. There is no backend.
 
 ```
 src/
-  components/     views and panels (tag pad, timeline, telestrator, dialogs)
+  analysis/
+    scan.worker.ts  decodes the whole match in a worker: sound features, then pictures
+    dsp.ts          FFT, crowd loudness, whistle detection
+    vision.ts       grass, player shapes, shirt-colour teams, camera pan, cuts
+    detect.ts       turns the signals into suggestions, each with a reason
+    track.worker.ts follows one player through a clip
+  components/     views and panels (tag pad, timeline, telestrator, suggestions, analyst)
   lib/
+    analysis.ts   running the scan and accepting or skipping suggestions
+    insights.ts   the rule-based analyst and the brief given to the language model
+    llm.ts        WebLLM and Ollama, both local
     actions.ts    every change to a project goes through here
     player.ts     frame stepping, playlists, holding on drawings
     youtube.ts    YouTube embed wrapped to behave like a <video> element
@@ -127,7 +182,7 @@ tools/demo-match/ the generated demo match (simulation, renderer, audio)
 
 ### The demo match
 
-The demo footage is generated, so it carries no copyright or privacy issues. `tools/demo-match` scripts a passage of play in two halves, simulates 22 players, renders a broadcast-style camera with canvas, synthesises crowd and whistle audio, and writes the video plus the events and drawings the demo opens with. To render it again you need Python Playwright, Chrome or Chromium, and ffmpeg:
+The demo footage is generated, so it carries no copyright or privacy issues. `tools/demo-match` scripts a passage of play in two halves, simulates 22 players, renders a broadcast-style camera with canvas, synthesises crowd and whistle audio, and writes the video plus the events and drawings the demo opens with. Those events double as the answer key for testing the match scan. To render it again you need Python Playwright, Chrome or Chromium, and ffmpeg:
 
 ```bash
 npm run demo:render
@@ -135,7 +190,7 @@ npm run demo:render
 
 ## Ideas that would fit
 
-Vimeo links, two camera angles side by side, tagging live from a phone on the touchline, sharing a read-only review link, and optional player tracking for automatic spotlights. Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Vimeo links, two camera angles side by side, tagging live from a phone on the touchline, sharing a read-only review link, a small trained detector for the ball, and a pitch map that turns camera position into real pitch coordinates. Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

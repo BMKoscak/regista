@@ -86,6 +86,59 @@ export interface VideoRef {
   readable?: boolean;
 }
 
+export interface Suggestion {
+  id: string;
+  /** Tag name; matched to the project's tags by name when accepted. */
+  tag: string;
+  time: number;
+  team: Side | null;
+  confidence: number; // 0..1
+  reason: string;
+  status: 'open' | 'accepted' | 'skipped' | 'duplicate';
+  /** The clip this became (accepted) or already matches (duplicate). */
+  eventId?: string;
+}
+
+export interface PeriodSuggestion {
+  id: string;
+  label: string;
+  time: number;
+  matchClock: number;
+  reason: string;
+  applied?: boolean;
+}
+
+/** What the match scan found. Kept with the project so it survives reloads. */
+export interface Analysis {
+  scannedAt: number;
+  /** Seconds between analysed pictures. */
+  step: number;
+  suggestions: Suggestion[];
+  periods: PeriodSuggestion[];
+  /** Shirt colours found in the picture, with the team each belongs to. */
+  teamColors: { hex: string; side: Side }[];
+  /** Colour model for telling the teams apart in a frame (weighted YCbCr centres). */
+  teamModel: { centers: [number, number, number][]; sides: [Side, Side] } | null;
+  /** Share of time the camera spent in each team's attacking half. */
+  territory: { home: number; away: number } | null;
+  /** Crowd excitement per second, for the momentum chart. */
+  excitement: number[];
+  /** Camera position per second (0 = left end, 1 = right end), for territory by minute. */
+  camera: number[];
+}
+
+/** A player followed across frames, drawn as a ring and trail. */
+export interface Tracker {
+  id: string;
+  label: string;
+  color: string;
+  /** Seconds between points. */
+  step: number;
+  start: number;
+  /** Feet position per step, normalised to the frame. Null where the player was lost. */
+  pts: ([number, number] | null)[];
+}
+
 export interface Project {
   format: 'regista';
   version: 1;
@@ -98,9 +151,10 @@ export interface Project {
   events: MatchEvent[];
   telestrations: Telestration[];
   periods: Period[];
+  analysis?: Analysis;
+  trackers?: Tracker[];
   createdAt: number;
   updatedAt: number;
 }
 
-export const uid = (prefix = '') =>
-  prefix + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+export const uid = (prefix = '') => prefix + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);

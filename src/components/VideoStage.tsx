@@ -8,6 +8,7 @@ import { store, Tool, useApp } from '../lib/store';
 import { clockLabel, periodAt, timecode } from '../lib/time';
 import { Drawing } from '../lib/types';
 import * as I from './Icons';
+import { deleteTracker, followFrom, playersOnFrame, renderPlayerMarks, renderTrackers, SeenPlayer, stopFollow, trackersAt, updateTracker } from '../lib/track';
 
 const TOOLS: { id: Tool; label: string; icon: (p: object) => JSX.Element; hint: string }[] = [
   { id: 'select', label: 'Select and move', icon: I.Cursor, hint: 'Drag a drawing or its handles. Drag the middle of an arrow to bend it.' },
@@ -18,6 +19,7 @@ const TOOLS: { id: Tool; label: string; icon: (p: object) => JSX.Element; hint: 
   { id: 'line', label: 'Link players', icon: I.Link, hint: 'Click each player in the line. Press Enter to finish.' },
   { id: 'pen', label: 'Freehand', icon: I.Pen, hint: 'Draw freely.' },
   { id: 'text', label: 'Label', icon: I.Text, hint: 'Click where the label should start, type, then press Enter.' },
+  { id: 'follow', label: 'Follow player', icon: I.Follow, hint: 'Click a player’s feet. Regista follows them to the end of the selected clip, or for 12 seconds.' },
 ];
 
 type Pt = [number, number];
@@ -48,6 +50,54 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
   const [hover, setHover] = useState<Pt | null>(null);
   const [textAt, setTextAt] = useState<Pt | null>(null);
   const [holdAnim, setHoldAnim] = useState(1);
+  const trackCanvasRef = useRef<HTMLCanvasElement>(null);
+  const showPlayers = useApp((s) => s.showPlayers);
+  const following = useApp((s) => s.following);
+  const [seen, setSeen] = useState<SeenPlayer[] | null>(null);
+  const { playing } = usePlayerState();
+
+  // Find players on the frame being shown (paused, or a few times a second while playing).
+  useEffect(() => {
+    if (!showPlayers || media?.kind === 'youtube' || !videoRef.current) {
+      setSeen(null);
+      return;
+    }
+    const v = videoRef.current;
+    let raf = 0;
+    let last = 0;
+    const run = () => {
+      const now = performance.now();
+      if (now - last > 120) {
+        last = now;
+        setSeen(playersOnFrame(v, store.get().project!));
+      }
+      if (playing) raf = requestAnimationFrame(run);
+    };
+    // Wait for the seeked frame to be decoded before reading it.
+    const onSeeked = () => setSeen(playersOnFrame(v, store.get().project!));
+    v.addEventListener('seeked', onSeeked);
+    if (playing) raf = requestAnimationFrame(run);
+    else onSeeked();
+    return () => {
+      cancelAnimationFrame(raf);
+      v.removeEventListener('seeked', onSeeked);
+    };
+  }, [showPlayers, playing, media, project.analysis]);
+
+  // Followed players and player marks live on their own layer, repainted as the video moves.
+  const liveTrackers = trackersAt(project, time);
+  useEffect(() => {
+    const c = trackCanvasRef.current;
+    if (!c || !rect.w) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = rect.w * dpr;
+    c.height = rect.h * dpr;
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.w, rect.h);
+    if (seen) renderPlayerMarks(ctx, seen, rect.w, rect.h, project);
+    renderTrackers(ctx, liveTrackers, time, rect.w, rect.h);
+  }, [rect, time, seen, project.trackers]);
 
   // Attach the player and keep the previous position when coming back from another view.
   useEffect(() => {
@@ -145,7 +195,7 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
       if (tool === 'spotlight') {
         const size = pts.length > 1 ? Math.max(0.008, Math.hypot((pts[1][0] - pts[0][0]) * rect.w, (pts[1][1] - pts[0][1]) * rect.h) / rect.w) : 0.022;
         list.push({ id: 'draft', kind: 'spotlight', pts: [pts[0]], size, color });
-      } else if (tool !== 'select' && tool !== 'text') {
+      } else if (tool !== 'select' && tool !== 'text' && tool !== 'follow') {
         list.push({ id: 'draft', kind: tool, pts, color });
       }
     }
@@ -197,6 +247,11 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
     }
     if (tool === 'text') {
       setTextAt(p);
+      return;
+    }
+    if (tool === 'follow') {
+      player.pause();
+      followFrom(p, color);
       return;
     }
     if (tool === 'zone' || tool === 'line') {
@@ -311,6 +366,7 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
             </div>
           </div>
         )}
+        <canvas ref={trackCanvasRef} className="overlay" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: 'none' }} />
         <canvas
           ref={canvasRef}
           className="overlay"
@@ -321,6 +377,14 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
           onPointerLeave={() => setHover(null)}
           onDoubleClick={() => (tool === 'zone' || tool === 'line') && finishPoly()}
         />
+        {following && (
+          <div className="queue-badge">
+            Following the player, {Math.round(following.fraction * 100)}%
+            <button className="btn btn-sm" onClick={stopFollow}>
+              Stop
+            </button>
+          </div>
+        )}
         {holding && <div className="holding-badge">Holding on drawings for {holding.hold}s. Press Space to continue.</div>}
         {queueLen > 0 && (
           <div className="queue-badge">
@@ -367,7 +431,29 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
                 s
               </label>
             )}
-            <button className="icon-btn" disabled={!selected} aria-label="Delete selected drawing" title="Delete selected drawing" onClick={() => tele && selected && deleteDrawing(tele.id, selected.id)}>
+            {drawMode &&
+              liveTrackers.map((tr) => (
+                <span key={tr.id} className="tracker-chip" title="Name shown above the followed player">
+                  <I.Follow style={{ color: tr.color }} />
+                  <input
+                    className="input"
+                    value={tr.label}
+                    placeholder="Name"
+                    onChange={(e) => updateTracker(tr.id, { label: e.target.value })}
+                    aria-label="Followed player name"
+                  />
+                  <button className="icon-btn" aria-label="Remove followed player" title="Remove followed player" onClick={() => deleteTracker(tr.id)}>
+                    <I.Close />
+                  </button>
+                </span>
+              ))}
+            <button
+              className="icon-btn"
+              disabled={!selected}
+              aria-label="Delete selected drawing"
+              title="Delete selected drawing"
+              onClick={() => tele && selected && deleteDrawing(tele.id, selected.id)}
+            >
               <I.Trash />
             </button>
             <button className="btn btn-sm btn-ghost" disabled={!tele} onClick={() => tele && clearTele(tele.id)}>
@@ -440,6 +526,7 @@ function Transport({ fps, time, clock, periodLabel, disabled }: { fps: number; t
         )}
       </button>
       <span className="spacer" />
+      <PlayersToggle disabled={disabled} />
       <label className="check" title="Pause playback on frames that have drawings">
         <input type="checkbox" checked={pause} onChange={(e) => store.set({ pauseOnDrawings: e.target.checked })} />
         Stop on drawings
@@ -455,5 +542,24 @@ function Transport({ fps, time, clock, periodLabel, disabled }: { fps: number; t
         <I.Pen /> {drawMode ? 'Drawing' : 'Draw on frame'}
       </button>
     </div>
+  );
+}
+
+function PlayersToggle({ disabled }: { disabled: boolean }) {
+  const on = useApp((s) => s.showPlayers);
+  const yt = useApp((s) => s.media?.kind === 'youtube');
+  const locked = useApp((s) => s.media?.kind === 'url' && !s.media.readable);
+  const off = disabled || yt || locked;
+  return (
+    <button
+      className="icon-btn"
+      aria-pressed={on && !off}
+      disabled={off}
+      onClick={() => store.set({ showPlayers: !on })}
+      aria-label="Show players"
+      title={off ? 'Player detection needs a video file' : 'Mark the players Regista can see, coloured by team'}
+    >
+      <I.Players />
+    </button>
   );
 }

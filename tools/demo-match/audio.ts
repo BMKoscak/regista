@@ -114,13 +114,16 @@ export function synthAudio(duration: number, cues: AudioCue[], sr = 48000): Floa
       add(c.t, 0.12, (t) => (Math.sin(2 * Math.PI * 95 * t) * Math.exp(-t / 0.025) * 0.5 + nz() * Math.exp(-t / 0.008) * 0.25) * c.amount * 0.6);
     }
     if (c.type === 'whistle' || c.type === 'longWhistle') {
-      const len = c.type === 'whistle' ? 0.34 : 0.95;
-      add(c.t, len, (t) => {
-        const env = Math.min(1, t / 0.012) * Math.min(1, (len - t) / 0.04);
-        const trill = 0.55 + 0.45 * Math.sin(2 * Math.PI * 31 * t);
-        const f = 2950 + 40 * Math.sin(2 * Math.PI * 31 * t);
-        return Math.sin(2 * Math.PI * f * t) * env * trill * 0.18;
-      }, -0.2);
+      // Half-time is the referee's three blasts: short, short, long.
+      const blasts: [number, number][] = c.type === 'whistle' ? [[0, 0.34]] : [[0, 0.3], [0.42, 0.3], [0.84, 1.0]];
+      for (const [at, len] of blasts) {
+        add(c.t + at, len, (t) => {
+          const env = Math.min(1, t / 0.012) * Math.min(1, (len - t) / 0.04);
+          const trill = 0.55 + 0.45 * Math.sin(2 * Math.PI * 31 * t);
+          const f = 2950 + 40 * Math.sin(2 * Math.PI * 31 * t);
+          return Math.sin(2 * Math.PI * f * t) * env * trill * 0.18;
+        }, -0.2);
+      }
     }
     if (c.type === 'net') {
       add(c.t, 0.35, (t) => nz() * Math.exp(-t / 0.09) * 0.18);
