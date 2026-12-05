@@ -38,7 +38,8 @@ export function Timeline() {
   useEffect(() => setView({ start: 0, end: duration }), [duration]);
 
   useLayoutEffect(() => {
-    const el = wrapRef.current!;
+    const el = wrapRef.current;
+    if (!el) return;
     const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();

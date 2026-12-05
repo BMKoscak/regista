@@ -1,6 +1,6 @@
 {
   "name": "regista",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Free, open-source football video analysis: it finds the goals, chances and fouls, follows players, writes a match report with a local AI model, and exports highlight reels.",
   "license": "MIT",

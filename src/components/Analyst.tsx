@@ -91,11 +91,18 @@ function Finding({ i, n, lit, project }: { i: Insight; n: number; lit: boolean; 
 const WEIGHTS: Record<string, number> = { goal: 3, shot: 2, corner: 1, 'free kick': 1, counter: 1 };
 
 function Momentum({ project }: { project: Project }) {
+  // Nothing to chart until there are clips or a scan; the chart's size watcher needs the chart on the page.
+  if (!project.events.length && !project.analysis?.excitement?.length) return null;
+  return <MomentumChart project={project} />;
+}
+
+function MomentumChart({ project }: { project: Project }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(800);
   const [hover, setHover] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const el = wrap.current!;
+    const el = wrap.current;
+    if (!el) return;
     const ro = new ResizeObserver(() => setW(el.clientWidth));
     ro.observe(el);
     return () => ro.disconnect();
@@ -133,7 +140,6 @@ function Momentum({ project }: { project: Project }) {
   const L = 8;
   const bw = (w - L * 2) / n;
   const ex = project.analysis?.excitement;
-  if (!project.events.length && !ex?.length) return null;
 
   // Crowd noise, averaged into the same buckets, drawn as a faint band around the axis.
   const crowd = ex?.length
