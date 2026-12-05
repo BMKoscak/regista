@@ -221,7 +221,7 @@ scripts/          downloads the detector models after npm install
 tools/demo-match/ the generated demo match (simulation, renderer, audio)
 ```
 
-`npm run desktop` starts the desktop app from source. `npm run dist:desktop` builds the installer for the system you are on. Pushing a tag such as `v1.0.1` builds all three on GitHub Actions and publishes them as a release.
+`npm run desktop` starts the desktop app from source. `npm run dist:desktop` builds the installer for the system you are on. Raising "version" in package.json and pushing builds all three on GitHub Actions and publishes them as a release.
 
 ### The demo match
 

@@ -1,4 +1,4 @@
-# Desktop installers. Built by .github/workflows/release.yml on Windows, macOS and Linux when a version tag is pushed.
+# Desktop installers. Built by .github/workflows/release.yml on Windows, macOS and Linux when the version in package.json changes.
 appId: me.thebenn.regista
 productName: Regista
 copyright: Copyright © 2026 BMKoscak
