@@ -51,7 +51,7 @@ export function ScanButton() {
   const p = useScanProgress();
   const has = useApp((s) => !!s.project?.analysis);
   return (
-    <button className={`btn ${p ? 'scanning' : ''}`} onClick={() => store.set({ dialog: 'scan' })} title="Let Regista watch the match and suggest moments to tag">
+    <button className={`btn btn-ai ${p ? 'scanning' : ''}`} data-tour="scan" onClick={() => store.set({ dialog: 'scan' })} title="Let Regista watch the match and suggest moments to tag">
       <Scan /> {p ? `Analysing ${Math.round(p.done * 100)}%` : has ? 'Analysis' : 'Analyse match'}
       {p && <i className="scan-bar" style={{ width: `${p.done * 100}%` }} />}
     </button>

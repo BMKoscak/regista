@@ -170,9 +170,13 @@ async function createWindow() {
     height: 900,
     minWidth: 1100,
     minHeight: 680,
-    backgroundColor: '#0d1110',
+    backgroundColor: '#0b0d0c',
     title: 'Regista',
     autoHideMenuBar: true,
+    // The app's own top bar is the title bar. Windows and Linux keep their window buttons on the right.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } }
+      : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0b0d0c', symbolColor: '#a9b3ad', height: 52 } }),
     show: false,
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });

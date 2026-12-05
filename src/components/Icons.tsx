@@ -4,7 +4,7 @@ const base = (p: SVGProps<SVGSVGElement>) => ({
   viewBox: '0 0 24 24',
   fill: 'none',
   stroke: 'currentColor',
-  strokeWidth: 2,
+  strokeWidth: 1.75,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
   'aria-hidden': true,
@@ -73,3 +73,15 @@ export const Follow: I = (p) => (
 );
 export const Spark: I = (p) => <svg {...base(p)}><path d="M4 18l5-6 4 3 7-9" /><circle cx="20" cy="6" r="1.5" fill="currentColor" stroke="none" /></svg>;
 export const Send: I = (p) => <svg {...base(p)}><path d="M5 12h13M13 6l6 6-6 6" /></svg>;
+export const Search: I = (p) => <svg {...base(p)}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></svg>;
+export const Help: I = (p) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6" /><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none" /></svg>
+);
+/** A training cone, for the walkthrough. */
+export const Cone: I = (p) => <svg {...base(p)}><path d="M9.5 4h5l4.5 15h-14z" /><path d="M7.6 11h8.8M6.4 15h11.2M3 19h18" /></svg>;
+export const Shirt: I = (p) => <svg {...base(p)}><path d="M9 4l-5 3 2 4 2-1v10h8V10l2 1 2-4-5-3a3 3 0 0 1-6 0z" /></svg>;
+export const Sheet: I = (p) => <svg {...base(p)}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></svg>;
+export const Chevron: I = (p) => <svg {...base(p)}><path d="M6 9l6 6 6-6" /></svg>;
+export const Stop: I = (p) => <svg {...base(p)}><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" /></svg>;
+export const Hold: I = (p) => <svg {...base(p)}><path d="M12 3v3M12 18v3" /><rect x="7" y="7" width="10" height="10" rx="2" /><path d="M10.5 10v4M13.5 10v4" /></svg>;
+export const Log: I = (p) => <svg {...base(p)}><path d="M5 4h10l4 4v12H5z" /><path d="M15 4v4h4M8 12h8M8 16h5" /></svg>;

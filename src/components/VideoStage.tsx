@@ -400,7 +400,15 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
         {drawMode && (
           <div className="drawbar" role="toolbar" aria-label="Drawing tools">
             {TOOLS.map((t) => (
-              <button key={t.id} className="icon-btn" aria-pressed={tool === t.id} aria-label={t.label} title={t.label} onClick={() => store.set({ tool: t.id })}>
+              <button
+                key={t.id}
+                className="icon-btn"
+                data-tour={`tool-${t.id}`}
+                aria-pressed={tool === t.id}
+                aria-label={t.label}
+                title={t.label}
+                onClick={() => store.set({ tool: t.id })}
+              >
                 <t.icon />
               </button>
             ))}
@@ -503,47 +511,145 @@ function Transport({ fps, time, clock, periodLabel, disabled }: { fps: number; t
   const { playing, rate, holding } = usePlayerState();
   const pause = useApp((s) => s.pauseOnDrawings);
   const drawMode = useApp((s) => s.drawMode);
+  const ref = useRef<HTMLDivElement>(null);
+  const [idle, setIdle] = useState(false);
+
+  // While the match plays, the controls step aside until the pointer moves.
+  useEffect(() => {
+    const wrap = ref.current?.parentElement;
+    if (!wrap) return;
+    let timer = 0;
+    const wake = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 2600);
+    };
+    wake();
+    wrap.addEventListener('pointermove', wake);
+    wrap.addEventListener('pointerdown', wake);
+    return () => {
+      window.clearTimeout(timer);
+      wrap.removeEventListener('pointermove', wake);
+      wrap.removeEventListener('pointerdown', wake);
+    };
+  }, []);
+  const hidden = idle && playing && !drawMode && !ref.current?.matches(':hover, :focus-within');
+  useEffect(() => {
+    ref.current?.parentElement?.classList.toggle('idle', hidden);
+  }, [hidden]);
+
   return (
-    <div className="transport">
-      <button className="icon-btn play" onClick={() => player.toggle()} disabled={disabled} aria-label={playing || holding ? 'Pause' : 'Play'} title="Play or pause (Space)">
-        {playing ? <I.Pause /> : <I.Play />}
-      </button>
-      <button className="icon-btn" onClick={() => player.step(-1)} disabled={disabled} aria-label="Previous frame" title="Previous frame (←)">
-        <I.StepBack />
-      </button>
-      <button className="icon-btn" onClick={() => player.step(1)} disabled={disabled} aria-label="Next frame" title="Next frame (→)">
-        <I.StepFwd />
-      </button>
-      <span className="tc" aria-label="Video time">
-        {timecode(time, fps)}
-      </span>
-      <button className="btn btn-ghost btn-sm clock" onClick={() => store.set({ dialog: 'clock' })} title="Set kick-off times for the match clock">
-        {clock ? (
-          <>
-            {clock} <span>{periodLabel}</span>
-          </>
-        ) : (
-          <>
-            <I.Clock /> Set kick-off
-          </>
-        )}
-      </button>
-      <span className="spacer" />
-      <PlayersToggle disabled={disabled} />
-      <label className="check" title="Pause playback on frames that have drawings">
-        <input type="checkbox" checked={pause} onChange={(e) => store.set({ pauseOnDrawings: e.target.checked })} />
-        Stop on drawings
-      </label>
-      <select className="select" value={rate} onChange={(e) => player.setRate(Number(e.target.value))} aria-label="Playback speed" title="Playback speed ([ and ])">
-        {[0.25, 0.5, 1, 1.5, 2, 4].map((r) => (
-          <option key={r} value={r}>
-            {r}×
-          </option>
-        ))}
-      </select>
-      <button className="btn" aria-pressed={drawMode} onClick={() => setDrawMode(!drawMode)} disabled={disabled}>
-        <I.Pen /> {drawMode ? 'Drawing' : 'Draw on frame'}
-      </button>
+    <div className={`transport ${hidden ? 'hidden' : ''}`} ref={ref}>
+      <Scrubber disabled={disabled} time={time} />
+      <div className="transport-row">
+        <button
+          className="icon-btn play"
+          data-tour="play"
+          onClick={() => player.toggle()}
+          disabled={disabled}
+          aria-label={playing || holding ? 'Pause' : 'Play'}
+          title="Play or pause (Space)"
+        >
+          {playing ? <I.Pause /> : <I.Play />}
+        </button>
+        <button className="icon-btn" onClick={() => player.step(-1)} disabled={disabled} aria-label="Previous frame" title="Previous frame (←)">
+          <I.StepBack />
+        </button>
+        <button className="icon-btn" onClick={() => player.step(1)} disabled={disabled} aria-label="Next frame" title="Next frame (→)">
+          <I.StepFwd />
+        </button>
+        <span className="tc" aria-label="Video time">
+          {timecode(time, fps)}
+        </span>
+        <button className="clock" onClick={() => store.set({ dialog: 'clock' })} title="Set kick-off times for the match clock">
+          {clock ? (
+            <>
+              <b>{clock}</b> <span>{periodLabel}</span>
+            </>
+          ) : (
+            <>
+              <I.Clock /> <span>Set kick-off</span>
+            </>
+          )}
+        </button>
+        <span className="spacer" />
+        <PlayersToggle disabled={disabled} />
+        <button
+          className="icon-btn hold-toggle"
+          aria-pressed={pause}
+          onClick={() => store.set({ pauseOnDrawings: !pause })}
+          aria-label="Stop on drawings"
+          title={pause ? 'Playback stops on frames with drawings. Click to play straight through.' : 'Playback runs straight through drawings. Click to stop on them.'}
+        >
+          <I.Hold />
+        </button>
+        <select className="select rate" value={rate} onChange={(e) => player.setRate(Number(e.target.value))} aria-label="Playback speed" title="Playback speed ([ and ])">
+          {[0.25, 0.5, 1, 1.5, 2, 4].map((r) => (
+            <option key={r} value={r}>
+              {r}×
+            </option>
+          ))}
+        </select>
+        <button className="btn draw-btn" data-tour="draw" aria-pressed={drawMode} onClick={() => setDrawMode(!drawMode)} disabled={disabled}>
+          <I.Pen /> <span>{drawMode ? 'Drawing' : 'Draw on frame'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The whole video at a glance: tagged clips as ticks, drag to scrub. */
+function Scrubber({ disabled, time }: { disabled: boolean; time: number }) {
+  const project = useApp((s) => s.project!);
+  const duration = project.video?.duration || player.duration || 0;
+  const [hoverX, setHoverX] = useState<number | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const at = (clientX: number) => {
+    const b = barRef.current!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - b.left) / b.width));
+  };
+  const seek = (clientX: number) => duration && player.seek(at(clientX) * duration);
+  const frac = duration ? Math.min(1, time / duration) : 0;
+  const hoverT = hoverX !== null ? hoverX * duration : null;
+  return (
+    <div
+      ref={barRef}
+      className={`scrub ${disabled || !duration ? 'off' : ''}`}
+      role="slider"
+      aria-label="Position in the video"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration)}
+      aria-valuenow={Math.round(time)}
+      tabIndex={-1}
+      onPointerDown={(e) => {
+        if (disabled || !duration) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragging.current = true;
+        player.pause();
+        seek(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        setHoverX(at(e.clientX));
+        if (dragging.current) seek(e.clientX);
+      }}
+      onPointerUp={() => (dragging.current = false)}
+      onPointerLeave={() => !dragging.current && setHoverX(null)}
+    >
+      <div className="scrub-track">
+        <i className="scrub-fill" style={{ width: `${frac * 100}%` }} />
+        {duration > 0 &&
+          project.events.map((e) => (
+            <i key={e.id} className="scrub-tick" style={{ left: `${(e.time / duration) * 100}%`, background: project.teams[e.team].color }} />
+          ))}
+        {duration > 0 && project.periods.map((p) => <i key={p.id} className="scrub-period" style={{ left: `${(p.videoTime / duration) * 100}%` }} />)}
+      </div>
+      <i className="scrub-head" style={{ left: `${frac * 100}%` }} />
+      {hoverT !== null && duration > 0 && (
+        <span className="scrub-tip" style={{ left: `${hoverX! * 100}%` }}>
+          {clockLabel(hoverT, project.periods) ?? timecode(hoverT)}
+        </span>
+      )}
     </div>
   );
 }

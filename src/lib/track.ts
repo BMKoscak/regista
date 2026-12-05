@@ -1,4 +1,5 @@
 // Player markers on the paused frame, and players followed through a clip.
+import { tour } from './tour';
 import type { TrackMessage, TrackRequest } from '../analysis/track.worker';
 import type { PlayersReply, PlayersRequest } from '../analysis/players.worker';
 import { commit, exportSource, store, toast } from './store';
@@ -189,6 +190,7 @@ export async function followFrom(at: [number, number], color: string) {
     }
     const tr: Tracker = { id: uid('tr'), label, color, step, start, pts: result.pts };
     commit((q) => ({ ...q, trackers: [...(q.trackers ?? []), tr] }));
+    tour.mark('follow');
     const secs = (result.pts.length - 1) * step;
     toast(`Followed for ${secs.toFixed(1)} s. It shows when you play this moment and in exported reels.`);
   } catch (e) {

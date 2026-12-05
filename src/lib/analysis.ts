@@ -1,4 +1,5 @@
 // Running the match scan and acting on what it suggests.
+import { tour } from './tour';
 import { commit, exportSource, store, toast } from './store';
 import { player } from './player';
 import { TAG_PRESETS } from './templates';
@@ -100,6 +101,7 @@ export async function runAnalysis(detail?: ScanDetail) {
       for (const ps of next.periods) if (prev.periods.some((o) => o.applied && Math.abs(o.time - ps.time) < 5)) ps.applied = true;
     }
     commit((p) => ({ ...p, analysis: next }));
+    tour.mark('scan');
     const open = next.suggestions.filter((x) => x.status === 'open').length;
     const dup = next.suggestions.filter((x) => x.status === 'duplicate').length;
     toast(
@@ -161,7 +163,10 @@ export function acceptSuggestion(id: string, team?: Side) {
       events: [...p.events, ev],
     });
   });
-  if (made) selectNextSuggestion(id);
+  if (made) {
+    tour.mark('accept');
+    selectNextSuggestion(id);
+  }
 }
 
 export function skipSuggestion(id: string) {
@@ -204,6 +209,7 @@ export function acceptAbove(min: number) {
     );
   });
   toast(`Added ${list.length} clip${list.length === 1 ? '' : 's'}`);
+  tour.mark('accept');
   store.set({ selectedSuggestionId: null });
 }
 

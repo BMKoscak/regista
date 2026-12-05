@@ -38,7 +38,7 @@ export function ClipList() {
           Clips
           <span>{filtered ? `${list.length} of ${project.events.length}` : project.events.length}</span>
         </button>
-        <button role="tab" aria-selected={tab === 'suggested'} onClick={() => store.set({ clipTab: 'suggested' })}>
+        <button role="tab" data-tour="suggested" aria-selected={tab === 'suggested'} onClick={() => store.set({ clipTab: 'suggested' })}>
           Suggested
           {(nSugg > 0 || scanning) && <span className={nSugg ? 'badge' : ''}>{scanning ? '…' : nSugg}</span>}
         </button>
@@ -176,8 +176,8 @@ export function ClipList() {
             <button className="btn" disabled={!hasMedia || reel.length === 0} onClick={() => player.playQueue(reel.map((e) => ({ id: e.id, start: e.start, end: e.end })))}>
               <Play /> Play {checked.length ? 'ticked' : filtered ? 'filtered' : 'all'}
             </button>
-            <button className="btn btn-primary" disabled={!hasMedia || reel.length === 0} onClick={() => store.set({ dialog: 'export' })}>
-              <Film /> Export reel
+            <button className="btn" disabled={!hasMedia || reel.length === 0} onClick={() => store.set({ dialog: 'export' })}>
+              <Film /> Export {checked.length ? 'ticked' : filtered ? 'filtered' : 'reel'}
             </button>
           </div>
         </>

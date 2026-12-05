@@ -9,6 +9,7 @@ import { parseClock, timecode } from '../lib/time';
 import { uid } from '../lib/types';
 import { Close, Plus, Trash } from './Icons';
 import { ScanDialog } from './Suggestions';
+import { tour } from '../lib/tour';
 
 function Dialog({ title, children, foot, wide, onClose }: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -116,6 +117,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
       });
       setResult({ ...r, url: URL.createObjectURL(r.blob) });
       setProgress(null);
+      tour.mark('export');
     } catch (e) {
       setProgress(null);
       if ((e as DOMException).name === 'AbortError') return;
@@ -208,7 +210,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
         <>
           <p className="summary">
             <span>
-              <b>{events.length}</b> {checked.length ? 'ticked' : 'filtered'} clips
+              <b>{events.length}</b> {checked.length ? 'ticked' : 'filtered'} clip{events.length === 1 ? '' : 's'}
             </span>
             <span>
               About <b>{timecode(seconds)}</b> long

@@ -59,6 +59,10 @@ export interface AppState {
   showPlayers: boolean;
   /** A player being followed through the video, as a fraction done. */
   following: { fraction: number } | null;
+  /** The Ctrl+K command menu. */
+  palette: boolean;
+  /** A control the walkthrough is pointing at, as a data-tour value. */
+  spotlight: string | null;
 }
 
 export const emptyFilters: Filters = { tags: [], team: 'all', playerId: null, period: 'all', query: '' };
@@ -85,6 +89,8 @@ const initial: AppState = {
   clipTab: 'clips',
   showPlayers: false,
   following: null,
+  palette: false,
+  spotlight: null,
 };
 
 type Listener = () => void;

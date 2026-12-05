@@ -15,8 +15,8 @@ export function TagPad() {
   };
 
   return (
-    <section className="pad" aria-labelledby="pad-h">
-      <div className="panel-head" style={{ padding: '10px 0 6px' }}>
+    <section className="pad" aria-labelledby="pad-h" data-tour="tagpad">
+      <div className="panel-head">
         <h2 id="pad-h">Tag</h2>
         <button className="btn btn-ghost btn-sm" onClick={() => store.set({ dialog: 'tags' })}>
           Edit tags

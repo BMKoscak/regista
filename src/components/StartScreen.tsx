@@ -4,7 +4,8 @@ import { deleteProject, listProjects } from '../lib/persist';
 import { store, toast } from '../lib/store';
 import { runAnalysis } from '../lib/analysis';
 import { Project } from '../lib/types';
-import { Download, Github, Mark, Play, Trash } from './Icons';
+import { Cone, Download, Github, Mark, Play, Trash } from './Icons';
+import { tour } from '../lib/tour';
 import { desktop, DOWNLOAD_URL } from '../lib/llm';
 import { LinkForm } from './LinkForm';
 
@@ -64,11 +65,12 @@ export function StartScreen() {
     else demo(q.get('demo') === 'scan');
   }, []);
 
-  async function demo(scan = false) {
+  async function demo(scan = false, learn = false) {
     setLoadingDemo(true);
     try {
-      await openDemo(scan);
-      if (scan) {
+      if (learn) tour.start(true);
+      await openDemo(scan || learn);
+      if (scan && !learn) {
         store.set({ clipTab: 'suggested' });
         runAnalysis();
       }
@@ -133,15 +135,20 @@ export function StartScreen() {
                 Open match video
               </button>
               <LinkForm />
-              <button className="btn" onClick={() => demo()} disabled={loadingDemo}>
-                {loadingDemo ? 'Loading the demo match…' : 'Try the demo match'}
+              <button className="btn learn" onClick={() => demo(false, true)} disabled={loadingDemo} title="Opens the demo match with a checklist that ticks itself off as you go">
+                <Cone /> {loadingDemo ? 'Loading the demo match…' : 'Learn with the demo match'}
               </button>
-              <button className="btn btn-ghost" onClick={() => demo(true)} disabled={loadingDemo} title="Opens the demo with no tags and lets the match scan find the moments">
-                Watch it analyse the demo
-              </button>
-              <button className="btn btn-ghost" onClick={() => projRef.current?.click()}>
-                Open a project file
-              </button>
+              <div className="quiet-actions">
+                <button className="btn btn-ghost" onClick={() => demo()} disabled={loadingDemo} title="The demo match with every moment already tagged">
+                  Open the tagged demo
+                </button>
+                <button className="btn btn-ghost" onClick={() => demo(true)} disabled={loadingDemo} title="Opens the demo with no tags and lets the match scan find the moments">
+                  Watch it analyse the demo
+                </button>
+                <button className="btn btn-ghost" onClick={() => projRef.current?.click()}>
+                  Open a project file
+                </button>
+              </div>
             </div>
             <p className="hero-note">Files: MP4, MOV and WebM. Links: YouTube, or any link that plays the video file itself.</p>
           </div>

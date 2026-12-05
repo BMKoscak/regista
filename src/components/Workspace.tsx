@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { assignNumber, closeProject, deleteDrawing, deleteEvent, exportProjectFile, openVideo, setDrawMode, tagAt, teleAtFrame } from '../lib/actions';
 import { player } from '../lib/player';
 import { redo, store, undo, useApp, View } from '../lib/store';
-import { Download, Film, Keyboard, Mark, Redo, Undo } from './Icons';
+import { Download, Film, Mark, Redo, Search, Undo } from './Icons';
+import { CommandMenu, openPalette } from './CommandMenu';
+import { HelpMenu, Spotlight, Walkthrough } from './Walkthrough';
 import { ClipList } from './ClipList';
 import { VideoStage } from './VideoStage';
 import { TagPad } from './TagPad';
@@ -36,6 +38,12 @@ function onKey(e: KeyboardEvent) {
   const s = store.get();
   if (!s.project) return;
   const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    store.set({ palette: !s.palette });
+    return;
+  }
+  if (s.palette) return;
   if (mod && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -157,6 +165,33 @@ const TABS: { id: View; label: string }[] = [
   { id: 'sheet', label: 'Match sheet' },
 ];
 
+function ViewSwitch({ view }: { view: View }) {
+  const ref = useRef<HTMLElement>(null);
+  // A pill slides under the selected view, like a segmented control.
+  useLayoutEffect(() => {
+    const nav = ref.current;
+    const place = () => {
+      const el = nav?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!nav || !el) return;
+      nav.style.setProperty('--x', `${el.offsetLeft}px`);
+      nav.style.setProperty('--w', `${el.offsetWidth}px`);
+    };
+    place();
+    document.fonts?.ready.then(place);
+    const id = requestAnimationFrame(() => nav?.classList.add('ready'));
+    return () => cancelAnimationFrame(id);
+  }, [view]);
+  return (
+    <nav className="views" role="tablist" aria-label="Views" ref={ref}>
+      {TABS.map((t) => (
+        <button key={t.id} role="tab" data-tour={`tab-${t.id}`} aria-selected={view === t.id} onClick={() => store.set({ view: t.id })}>
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 export function Workspace() {
   const view = useApp((s) => s.view);
   const title = useApp((s) => s.project!.title);
@@ -173,21 +208,22 @@ export function Workspace() {
   return (
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={(e) => handleDrop(e)}>
       <header className="topbar">
-        <button className="btn btn-ghost wordmark" onClick={closeProject} title="Back to the start screen" style={{ padding: '0 6px' }}>
+        <button className="brand" onClick={closeProject} title="Back to the start screen" aria-label="Regista, back to the start screen">
           <Mark />
-          regista
         </button>
         <button className="title-btn" onClick={() => store.set({ dialog: 'project' })} title="Edit match details">
           {title}
         </button>
-        <nav className="tabs" role="tablist" aria-label="Views">
-          {TABS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={view === t.id} onClick={() => store.set({ view: t.id })}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        <ViewSwitch view={view} />
         <span className="spacer" />
+        <button className="search-trigger" onClick={openPalette} title="Search clips and commands (Ctrl+K)">
+          <Search />
+          <span className="lbl">Search clips and commands</span>
+          <span className="keys">
+            <span className="kbd">Ctrl</span>
+            <span className="kbd">K</span>
+          </span>
+        </button>
         <div className="group">
           <button className="icon-btn" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo />
@@ -195,14 +231,14 @@ export function Workspace() {
           <button className="icon-btn" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
             <Redo />
           </button>
-          <button className="icon-btn" onClick={() => store.set({ dialog: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
-            <Keyboard />
-          </button>
+          <HelpMenu />
+        </div>
+        <div className="group">
           <ScanButton />
-          <button className="btn btn-ghost" onClick={exportProjectFile} title="Save tags, squads and drawings as a file (Ctrl+S)">
-            <Download /> Save project
+          <button className="icon-btn" onClick={exportProjectFile} aria-label="Save project file" title="Save tags, squads and drawings as a file (Ctrl+S)">
+            <Download />
           </button>
-          <button className="btn btn-primary" onClick={() => store.set({ dialog: 'export' })} disabled={!hasMedia}>
+          <button className="btn btn-primary" data-tour="export" onClick={() => store.set({ dialog: 'export' })} disabled={!hasMedia}>
             <Film /> Export reel
           </button>
         </div>
@@ -240,6 +276,9 @@ export function Workspace() {
       )}
       <input ref={fileRef} type="file" accept="video/*,.mkv" hidden onChange={(e) => e.target.files?.[0] && openVideo(e.target.files[0])} />
       <Dialogs />
+      <CommandMenu />
+      <Walkthrough />
+      <Spotlight />
     </div>
   );
 }

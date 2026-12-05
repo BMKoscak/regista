@@ -1,4 +1,5 @@
 // Everything that changes the project goes through here.
+import { tour } from './tour';
 import { commit, eventById, loadProject, Media, store, toast } from './store';
 import { player } from './player';
 import { findProjectForVideo, getHandle, getProject, listProjects, saveHandle } from './persist';
@@ -292,6 +293,7 @@ export function tagAt(tagId: string, team: Side, t = player.time) {
   commit((pr) => ({ ...pr, events: [...pr.events, ev] }));
   store.set({ selectedEventId: ev.id, numberBuffer: '' });
   toast(`${tag.name} tagged for ${p.teams[team].name} at ${minuteLabel(t, p.periods)}`);
+  tour.mark('tag');
 }
 
 export function updateEvent(id: string, patch: Partial<MatchEvent>, merge?: string) {
@@ -367,6 +369,7 @@ export function addDrawing(d: Omit<Drawing, 'id'>) {
     return { ...pr, telestrations: [...pr.telestrations, { id: uid('tl'), time: t, hold: 3, drawings: [{ ...d, id }] }] };
   });
   store.set({ selectedDrawingId: id });
+  tour.mark('draw');
   return id;
 }
 

@@ -115,6 +115,8 @@ The installers are not signed yet. The first time, Windows says it protected you
 | ![A followed player with a ring and name label while every other player is ringed in their team colour](docs/follow.png) | ![The analyse view: clip list, video with a telestration, tag pad and timeline](docs/analyse.png) |
 | **Match sheet** | **Export** |
 | ![The match sheet: score, team comparison bars, match flow, goals and player tables](docs/match-sheet.png) | ![The export dialog with reel options](docs/export.png) |
+| **Walkthrough** | **Command menu** |
+| ![The walkthrough card on the demo match with two of eight steps done, pointing at the Analyse match button](docs/walkthrough.png) | ![The command menu after typing goal: both goals as clips with minute and scorer, then the Analyse match command](docs/command-menu.png) |
 
 Tagging and drawing by hand still works the way it always did:
 
@@ -129,6 +131,8 @@ Video is how football is coached now, from academies down to Sunday league. The 
 Regista is meant for them: open a match, tag it in real time, and send the team a reel the same evening, for free, on any laptop.
 
 ## How to use it
+
+The quickest way in is **Learn with the demo match** on the start screen. It opens an untagged match with a short checklist (play, tag, scan, keep a suggestion, draw, follow a player, read the Analyst, export a reel) that ticks itself off as you do each one. **Show me** points at the control for the current step. You can reopen the checklist any time from the help button in the top bar.
 
 1. Open [Regista](https://thebenn.me/regista/) and drop a match video on the centre spot, paste a link, or start with the demo match.
 2. Set both team colours under **Squads** so the scan can tell the shirts apart, and add the players. Pasting a team sheet with one `7 Name` per line is the quickest way.
@@ -155,6 +159,7 @@ Regista is meant for them: open a match, tag it in real time, and send the team 
 | `↑` `↓` in the Suggested tab | Previous or next suggestion |
 | `Enter` / `Shift` + `Enter` | Add the suggestion for the picked team / the other team |
 | `Delete` in the Suggested tab | Skip the suggestion |
+| `Ctrl` + `K` | Command menu: search clips by tag, team, player or note, and run any action |
 | `?` | Show all shortcuts |
 
 Tag keys, colours and clip lengths are editable under **Edit tags**. There are templates for match analysis, training sessions and single-player highlight reels.

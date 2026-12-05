@@ -63,7 +63,7 @@ export function Timeline() {
       return { id: sg.id, lane, team: sg.team, start: Math.max(0, sg.time - tag.pre), end: sg.time + tag.post, time: sg.time };
     })
     .filter((g): g is NonNullable<typeof g> => g !== null);
-  const laneH = Math.max(12, Math.min(26, (size.h - RULER_H - 4) / Math.max(1, tags.length)));
+  const laneH = Math.max(10, Math.min(26, (size.h - RULER_H - 4) / Math.max(1, tags.length)));
   const plotW = Math.max(10, size.w - LABEL_W - 8);
   const xOf = (t: number) => LABEL_W + ((t - view.start) / (view.end - view.start)) * plotW;
   const tOf = (x: number) => view.start + ((x - LABEL_W) / plotW) * (view.end - view.start);
@@ -88,11 +88,11 @@ export function Timeline() {
       marker: css('--marker'),
     };
     ctx.clearRect(0, 0, size.w, size.h);
-    ctx.font = '500 12px Barlow';
+    ctx.font = '500 11px Barlow';
     ctx.textBaseline = 'middle';
 
     // Ruler.
-    ctx.fillStyle = C.night;
+    ctx.fillStyle = '#0f1211';
     ctx.fillRect(0, 0, size.w, RULER_H);
     // Crowd noise from the scan, as a faint ridge along the ruler.
     const ex = project.analysis?.excitement;
@@ -108,7 +108,7 @@ export function Timeline() {
       for (let t = s0; t <= s1; t++) ctx.lineTo(xOf(t + 0.5), RULER_H - Math.max(0, Math.min(1, ex[t] / 14)) * (RULER_H - 4));
       ctx.lineTo(xOf(s1 + 1), RULER_H);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(198,244,50,0.13)';
+      ctx.fillStyle = 'rgba(200,242,64,0.13)';
       ctx.fill();
       ctx.restore();
     }
@@ -137,9 +137,9 @@ export function Timeline() {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = C.flood;
-      ctx.font = '600 12px "Barlow Condensed"';
+      ctx.font = '600 11px Barlow';
       ctx.fillText(p.label, x + 4, RULER_H - 6);
-      ctx.font = '500 12px Barlow';
+      ctx.font = '500 11px Barlow';
     }
     // Drawings as diamonds on the ruler.
     for (const tl of project.telestrations) {
@@ -158,14 +158,16 @@ export function Timeline() {
     // Lanes.
     tags.forEach((tag, i) => {
       const y = RULER_H + i * laneH;
-      ctx.fillStyle = i % 2 ? C.tunnel : '#101513';
+      ctx.fillStyle = i % 2 ? C.tunnel : '#151a18';
       ctx.fillRect(0, y, size.w, laneH);
       ctx.fillStyle = tag.color;
-      ctx.fillRect(10, y + laneH / 2 - 3, 6, 6);
-      ctx.fillStyle = C.flood;
-      ctx.font = `600 ${Math.min(14, laneH - 2)}px "Barlow Condensed"`;
-      ctx.fillText(tag.name, 22, y + laneH / 2 + 1);
-      ctx.font = '500 12px Barlow';
+      ctx.beginPath();
+      ctx.arc(15, y + laneH / 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = C.flood2;
+      ctx.font = `600 ${Math.max(9, Math.min(12, laneH - 3))}px Barlow`;
+      ctx.fillText(tag.name, 25, y + laneH / 2 + 1);
+      ctx.font = '500 11px Barlow';
       ctx.strokeStyle = C.chalk;
       ctx.beginPath();
       ctx.moveTo(LABEL_W - 0.5, y);
@@ -191,7 +193,7 @@ export function Timeline() {
       ctx.roundRect(x0, y, Math.max(3, x1 - x0), h, 2);
       ctx.fill();
       // Mark the moment the key was pressed.
-      ctx.fillStyle = 'rgba(10,13,12,0.6)';
+      ctx.fillStyle = 'rgba(11,13,12,0.55)';
       ctx.fillRect(xOf(e.time) - 0.5, y, 1.5, h);
       if (e.id === selected) {
         ctx.globalAlpha = 1;
