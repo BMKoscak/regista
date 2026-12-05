@@ -9,6 +9,9 @@ ipcRenderer.on('llm:progress', (_e, m) => listeners.progress.forEach((f) => f(m)
 contextBridge.exposeInMainWorld('registaDesktop', {
   version: process.env.npm_package_version || '',
   platform: process.platform,
+  /** Write a line to the app's log file. */
+  log: (message) => ipcRenderer.send('app:log', String(message)),
+  openLogs: () => ipcRenderer.invoke('app:openLogs'),
   llm: {
     info: () => ipcRenderer.invoke('llm:info'),
     download: (id) => ipcRenderer.invoke('llm:download', id),

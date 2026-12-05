@@ -13,6 +13,7 @@ import { SquadsView } from './SquadsView';
 import { MatchSheet } from './MatchSheet';
 import { handleDrop, pickVideo } from './StartScreen';
 import { ScanButton } from './Suggestions';
+import { ErrorBoundary } from './ErrorBoundary';
 import { AnalystView } from './Analyst';
 import { acceptSuggestion, moveSuggestion, skipSuggestion } from '../lib/analysis';
 
@@ -222,9 +223,21 @@ export function Workspace() {
           </section>
         </div>
       )}
-      {view === 'analyst' && <AnalystView />}
-      {view === 'squads' && <SquadsView />}
-      {view === 'sheet' && <MatchSheet />}
+      {view === 'analyst' && (
+        <ErrorBoundary name="Analyst">
+          <AnalystView />
+        </ErrorBoundary>
+      )}
+      {view === 'squads' && (
+        <ErrorBoundary name="Squads">
+          <SquadsView />
+        </ErrorBoundary>
+      )}
+      {view === 'sheet' && (
+        <ErrorBoundary name="Match sheet">
+          <MatchSheet />
+        </ErrorBoundary>
+      )}
       <input ref={fileRef} type="file" accept="video/*,.mkv" hidden onChange={(e) => e.target.files?.[0] && openVideo(e.target.files[0])} />
       <Dialogs />
     </div>

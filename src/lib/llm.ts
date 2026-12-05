@@ -28,6 +28,8 @@ export interface DesktopInfo {
 interface DesktopBridge {
   version: string;
   platform: string;
+  log(message: string): void;
+  openLogs(): Promise<string>;
   llm: {
     info(): Promise<DesktopInfo>;
     download(id: string): Promise<{ path: string }>;
