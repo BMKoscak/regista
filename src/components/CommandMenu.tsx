@@ -62,6 +62,9 @@ function Palette() {
     add({ id: 'play', group: 'Video', label: player.playing ? 'Pause' : 'Play', keys: ['Space'], icon: player.playing ? I.Pause : I.Play, run: () => player.toggle() }, hasMedia);
     add({ id: 'draw', group: 'Video', label: drawMode ? 'Stop drawing' : 'Draw on frame', icon: I.Pen, run: () => (store.set({ view: 'analyse' }), setDrawMode(!drawMode)) }, hasMedia);
     add({ id: 'players', group: 'Video', label: showPlayers ? 'Hide players' : 'Show players', hint: 'Mark the players Regista can see', icon: I.Players, run: () => store.set({ showPlayers: !showPlayers }) }, hasMedia);
+    add({ id: 'cam-follow', group: 'Video', label: 'AI camera', hint: 'Pan and zoom with the play', icon: I.AiCamera, run: () => (store.set({ view: 'analyse', cameraMode: 'follow' }), !project.analysis?.follow && store.set({ dialog: 'scan' })) }, hasMedia);
+    add({ id: 'cam-vertical', group: 'Video', label: 'AI camera, vertical', hint: 'Preview a 9:16 reel for phones', icon: I.Phone, run: () => (store.set({ view: 'analyse', cameraMode: 'vertical' }), !project.analysis?.follow && store.set({ dialog: 'scan' })) }, hasMedia);
+    add({ id: 'cam-full', group: 'Video', label: 'Full picture', icon: I.Frame, run: () => store.set({ cameraMode: 'full' }) }, hasMedia);
     add({ id: 'clock', group: 'Video', label: 'Set kick-off times', hint: 'Match clock', icon: I.Clock, run: () => store.set({ dialog: 'clock' }) });
     add(
       scanning

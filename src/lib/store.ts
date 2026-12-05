@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { DrawingKind, MatchEvent, Project, Side } from './types';
 import type { ScanState } from './analysis';
+import type { CameraMode } from './camera';
 
 export type View = 'analyse' | 'analyst' | 'squads' | 'sheet';
 export type Dialog = null | 'export' | 'tags' | 'clock' | 'shortcuts' | 'project' | 'scan';
@@ -63,6 +64,8 @@ export interface AppState {
   palette: boolean;
   /** A control the walkthrough is pointing at, as a data-tour value. */
   spotlight: string | null;
+  /** What the player shows: the whole picture, or the AI camera in landscape or vertical. */
+  cameraMode: CameraMode;
 }
 
 export const emptyFilters: Filters = { tags: [], team: 'all', playerId: null, period: 'all', query: '' };
@@ -91,6 +94,7 @@ const initial: AppState = {
   following: null,
   palette: false,
   spotlight: null,
+  cameraMode: 'full',
 };
 
 type Listener = () => void;

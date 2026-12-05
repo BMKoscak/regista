@@ -1,10 +1,11 @@
 // Scans a whole match off the main thread: sound first (fast), then the picture.
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input, UrlSource } from 'mediabunny';
 import { AudioAnalyser, AudioFeatures } from './dsp';
-import { FrameScratch, GH, GW, VH, VW, analyseFrame, estimatePan, histDistance, histogram, learnTeams, pitchUnder, shirtColour, teamOf, toGrey } from './vision';
+import { FrameScratch, GH, GW, VH, VW, analyseFrame, estimatePan, histDistance, histogram, learnTeams, pitchRows, pitchUnder, shirtColour, teamOf, toGrey } from './vision';
 import { BALL, Detector, DetectorTier, PERSON, TIERS } from './detector';
 
-export const MAX_BLOBS = 40;
+import { MAX_BLOBS } from './limits';
+export { MAX_BLOBS };
 
 export interface VideoFeatures {
   step: number;
@@ -23,6 +24,8 @@ export interface VideoFeatures {
   /** Ball position per sample, or -1 when it was not seen. Only the strong detector looks for it. */
   ballX: Float32Array;
   ballY: Float32Array;
+  /** Top of the pitch in each picture (0 when the grass reaches the top), so the AI camera can leave out the stands. */
+  top: Float32Array;
   /** Which player finder ran: the trained detector, or shape rules as a fallback. */
   finder: DetectorTier | 'shapes';
   backend: string;
@@ -35,7 +38,17 @@ export interface ScanResult {
   duration: number;
 }
 
-export type ScanRequest = { type: 'scan'; source: Blob | string; step: number; audio: boolean; video: boolean; tier: DetectorTier | null; base: string };
+export type ScanRequest = {
+  type: 'scan';
+  source: Blob | string;
+  step: number;
+  audio: boolean;
+  video: boolean;
+  tier: DetectorTier | null;
+  base: string;
+  /** Look only at these moments instead of the whole video, e.g. inside the clips of a reel. */
+  stamps?: number[];
+};
 export type ScanMessage =
   | { type: 'progress'; stage: 'sound' | 'picture' | 'teams' | 'model'; fraction: number; backend?: string }
   | { type: 'done'; result: ScanResult }
@@ -69,6 +82,7 @@ self.onmessage = async (e: MessageEvent<ScanRequest | { type: 'cancel' }>) => {
         v.team.buffer,
         v.ballX.buffer,
         v.ballY.buffer,
+        v.top.buffer,
       );
     }
     post({ type: 'done', result }, transfer);
@@ -132,10 +146,11 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
       }
     }
     const step = req.step;
-    const n = Math.max(1, Math.floor(duration / step));
+    const stamps = req.stamps?.length ? req.stamps : Array.from({ length: Math.max(1, Math.floor(duration / step)) }, (_, i) => step / 2 + i * step);
+    const n = stamps.length;
     const v: VideoFeatures = {
       step,
-      t0: step / 2,
+      t0: stamps[0],
       grass: new Float32Array(n),
       cut: new Float32Array(n),
       pan: new Float32Array(n),
@@ -147,6 +162,7 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
       team: new Int8Array(n * MAX_BLOBS).fill(-1),
       ballX: new Float32Array(n).fill(-1),
       ballY: new Float32Array(n).fill(-1),
+      top: new Float32Array(n),
       finder: det ? (req.tier as DetectorTier) : 'shapes',
       backend: det ? det.backend : 'none',
     };
@@ -164,7 +180,6 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
     let grey = new Float32Array(GW * GH);
     let prevHist = new Float32Array(64);
     let hist = new Float32Array(64);
-    const stamps = Array.from({ length: n }, (_, i) => v.t0 + i * step);
     let i = 0;
     for await (const wc of sink.canvasesAtTimestamps(stamps)) {
       if (cancelled) {
@@ -182,6 +197,7 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
         } else px = ctx.getImageData(0, 0, VW, VH).data;
         const fa = analyseFrame(px, scratch);
         v.grass[i] = fa.grass;
+        v.top[i] = Math.min(0.9, pitchRows(scratch.mask)[0] + 0.07);
         toGrey(px, grey);
         histogram(px, hist);
         if (i > 0) {
@@ -193,7 +209,8 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
         if (det && fa.grass > 0.25) {
           // The trained detector: people standing on the pitch, and the ball.
           const big = ctx.getImageData(0, 0, FW, FH).data;
-          const found = await det.detect(big, FW, FH);
+          const [py0, py1] = pitchRows(scratch.mask);
+          const found = await det.detect(big, FW, FH, py0, py1);
           const people = found
             .filter((d) => d.cls === PERSON && d.y1 - d.y0 < 0.45 && pitchUnder(scratch.mask, (d.x0 + d.x1) / 2, Math.min(0.995, d.y1)) > 0.55)
             .sort((a, b) => b.score - a.score)

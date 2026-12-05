@@ -1,3 +1,4 @@
+import type { CameraTrack } from './camera';
 export type Side = 'home' | 'away';
 
 export interface Player {
@@ -129,6 +130,8 @@ export interface Analysis {
   excitement: number[];
   /** Camera position per second (0 = left end, 1 = right end), for territory by minute. */
   camera: number[];
+  /** Where the play is in the picture over time, for the AI camera. */
+  follow?: CameraTrack;
 }
 
 /** A player followed across frames, drawn as a ring and trail. */

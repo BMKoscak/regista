@@ -10,6 +10,8 @@ import { uid } from '../lib/types';
 import { Close, Plus, Trash } from './Icons';
 import { ScanDialog } from './Suggestions';
 import { tour } from '../lib/tour';
+import type { Shape } from '../lib/camera';
+import { hasGpu, savedDetail } from '../lib/analysis';
 
 function Dialog({ title, children, foot, wide, onClose }: { title: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -77,6 +79,13 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState(defaultTitle);
   const [height, setHeight] = useState(Math.min(1080, project.video?.height ?? 720));
   const [opts, setOpts] = useState({ titleCard: true, captions: true, holdDrawings: true, fades: true, endCard: true });
+  const [shape, setShape] = useState<Shape>(() => (store.get().cameraMode === 'vertical' ? 'vertical' : 'landscape'));
+  const [camera, setCamera] = useState<'full' | 'follow'>(() => (project.analysis?.follow || store.get().cameraMode !== 'full' ? 'follow' : 'full'));
+  // Phone shapes nearly always want the camera to follow the play; picking one turns it on.
+  const pickShape = (s: Shape) => {
+    setShape(s);
+    if (s !== 'landscape') setCamera('follow');
+  };
   const [progress, setProgress] = useState<{ f: number; label: string } | null>(null);
   const [result, setResult] = useState<(ReelResult & { url: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,10 +116,15 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
     abort.current = new AbortController();
     try {
       const { exportReel } = await import('../lib/export');
+      const gpu = camera === 'follow' ? await hasGpu() : false;
       const r = await exportReel(project, source, {
         events,
         title,
         height,
+        shape,
+        camera,
+        tier: (savedDetail() ?? (gpu ? 'strong' : 'standard')) === 'strong' && gpu ? 'strong' : 'standard',
+        base: new URL(import.meta.env.BASE_URL, location.href).href,
         ...opts,
         signal: abort.current.signal,
         onProgress: (f, label) => setProgress({ f, label }),
@@ -237,13 +251,47 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
                 <select className="select" value={height} onChange={(e) => setHeight(Number(e.target.value))} disabled={busy}>
                   {heights.map((h) => (
                     <option key={h} value={h}>
-                      {h}p
+                      {shape === 'landscape' ? `${h}p` : shape === 'vertical' ? `${h} × ${Math.round((h * 16) / 9)}` : `${h} × ${h}`}
                     </option>
                   ))}
                 </select>
               </label>
             </div>
           </div>
+          <div className="field-row">
+            <div className="field">
+              <span className="label">Shape</span>
+              <div className="seg shape-pick" role="group" aria-label="Shape">
+                {(
+                  [
+                    ['landscape', 'Landscape', '16:9'],
+                    ['vertical', 'Vertical', '9:16'],
+                    ['square', 'Square', '1:1'],
+                  ] as const
+                ).map(([s, label, ratio]) => (
+                  <button key={s} aria-pressed={shape === s} disabled={busy} onClick={() => pickShape(s)}>
+                    {label} <small>{ratio}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <span className="label">Camera</span>
+              <div className="seg shape-pick" role="group" aria-label="Camera">
+                <button aria-pressed={camera === 'full'} disabled={busy} onClick={() => setCamera('full')}>
+                  {shape === 'landscape' ? 'Full picture' : 'Centre'}
+                </button>
+                <button className="ai-opt" aria-pressed={camera === 'follow'} disabled={busy} onClick={() => setCamera('follow')}>
+                  AI camera
+                </button>
+              </div>
+            </div>
+          </div>
+          {camera === 'follow' && (
+            <p className="field-note">
+              The AI camera pans and zooms with the play. It looks closely at each clip before encoding, which adds a little time.
+            </p>
+          )}
           <div className="field-row">
             {(
               [

@@ -38,6 +38,7 @@ def main():
 
     ap = argparse.ArgumentParser()
     ap.add_argument('--preview', nargs='*', type=float)
+    ap.add_argument('--wide', action='store_true', help='film from one fixed tripod instead of the broadcast camera')
     args = ap.parse_args()
 
     OUT.mkdir(exist_ok=True)
@@ -45,23 +46,26 @@ def main():
                             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         base = f'http://localhost:{PORT}/tools/demo-match/index.html'
+        extra = '&wide=1' if args.wide else ''
         wait_for_server(base)
         chrome = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium')
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=chrome) if chrome else p.chromium.launch()
-            page = browser.new_page(viewport={'width': 1280, 'height': 720}, accept_downloads=True)
+            size = {'width': 1920, 'height': 1080} if args.wide else {'width': 1280, 'height': 720}
+            page = browser.new_page(viewport=size, accept_downloads=True)
             page.on('console', lambda m: print('  [page]', m.text) if m.type in ('error', 'warning') else None)
             if args.preview is not None:
                 for t in args.preview or [3]:
-                    page.goto(f'{base}?t={t}')
+                    page.goto(f'{base}?t={t}{extra}')
                     page.wait_for_function('window.__done === true', timeout=60000)
-                    page.locator('canvas').screenshot(path=str(OUT / f'frame-{t:06.2f}.png'))
-                    print('wrote', OUT / f'frame-{t:06.2f}.png')
+                    name = f"{'wide-' if args.wide else ''}frame-{t:06.2f}.png"
+                    page.locator('canvas').screenshot(path=str(OUT / name))
+                    print('wrote', OUT / name)
                 return
 
             files = {}
             page.on('download', lambda d: files.__setitem__(d.suggested_filename, d))
-            page.goto(f'{base}?render=1')
+            page.goto(f'{base}?render=1{extra}')
             last = ''
             while True:
                 st = page.evaluate('window.__status || ""')
@@ -70,7 +74,7 @@ def main():
                     last = st
                 if st.startswith('error'):
                     sys.exit(1)
-                if page.evaluate('window.__done === true') and len(files) >= 3:
+                if page.evaluate('window.__done === true') and len(files) >= 4:
                     break
                 time.sleep(1)
             for name, d in files.items():
@@ -85,6 +89,17 @@ def main():
 
     demo = ROOT / 'public' / 'demo'
     demo.mkdir(parents=True, exist_ok=True)
+    if args.wide:
+        # The tripod version: no poster, and the ground truth stays in out/ for checking the AI camera.
+        subprocess.run([
+            'ffmpeg', '-y', '-loglevel', 'error', '-i', str(OUT / 'demo-wide-video.mp4'), '-i', str(OUT / 'demo-wide-audio.wav'),
+            '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-tune', 'animation', '-pix_fmt', 'yuv420p', '-g', '25',
+            '-c:a', 'aac', '-b:a', '96k', '-shortest', '-movflags', '+faststart', str(demo / 'demo-wide.mp4'),
+        ], check=True)
+        shutil.copy(OUT / 'demo-wide.json', demo / 'demo-wide.json')
+        size = (demo / 'demo-wide.mp4').stat().st_size / 1e6
+        print(f'wrote public/demo/demo-wide.mp4 ({size:.1f} MB), demo-wide.json')
+        return
     subprocess.run([
         'ffmpeg', '-y', '-loglevel', 'error', '-i', str(OUT / 'demo-video.mp4'), '-i', str(OUT / 'demo-audio.wav'),
         '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-tune', 'animation', '-pix_fmt', 'yuv420p', '-g', '25',

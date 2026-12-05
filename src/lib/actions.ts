@@ -77,21 +77,26 @@ export async function openRecent(id: string) {
   loadProject(p, null);
 }
 
-/** Open the generated demo match. `untagged` leaves out the clips so the match scan can find them. */
-export async function openDemo(untagged = false) {
+/**
+ * Open the generated demo match. `untagged` leaves out the clips so the match scan can find them.
+ * `wide` opens the same match filmed from one fixed camera on the stand, with its scan already done,
+ * so the AI camera works straight away.
+ */
+export async function openDemo(untagged = false, wide = false) {
   player.time = 0;
   const base = import.meta.env.BASE_URL;
+  const file = wide ? 'demo-wide' : 'demo-match';
   const [meta, blob] = await Promise.all([
-    fetch(`${base}demo/demo-match.json`).then((r) => r.json()),
-    fetch(`${base}demo/demo-match.mp4`).then((r) => {
+    fetch(`${base}demo/${file}.json`).then((r) => r.json()),
+    fetch(`${base}demo/${file}.mp4`).then((r) => {
       if (!r.ok) throw new Error('Demo video missing');
       return r.blob();
     }),
   ]);
   const url = URL.createObjectURL(blob);
-  const p = newProject('Riverside v Northgate');
+  const p = newProject(wide ? 'Riverside v Northgate (wide camera)' : 'Riverside v Northgate');
   p.date = '2026-11-28';
-  p.video = { name: 'demo-match.mp4', size: blob.size, duration: meta.duration, fps: meta.fps, width: meta.width, height: meta.height, demo: true, source: 'file' };
+  p.video = { name: `${file}.mp4`, size: blob.size, duration: meta.duration, fps: meta.fps, width: meta.width, height: meta.height, demo: true, source: 'file' };
   const ids: Record<string, string> = {};
   for (const side of ['home', 'away'] as Side[]) {
     const t = meta.teams[side];
@@ -126,13 +131,14 @@ export async function openDemo(untagged = false) {
     })
     .filter(Boolean) as MatchEvent[];
   p.telestrations = meta.telestrations;
+  if (meta.analysis) p.analysis = meta.analysis;
   if (untagged) {
     p.title = 'Riverside v Northgate (untagged)';
     p.events = [];
     p.periods = [];
     p.telestrations = [];
   }
-  loadProject(p, { kind: 'file', url, blob, name: 'demo-match.mp4' });
+  loadProject(p, { kind: 'file', url, blob, name: `${file}.mp4` });
 }
 
 // ------------------------------------------------------------------ links

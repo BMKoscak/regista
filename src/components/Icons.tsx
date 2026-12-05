@@ -85,3 +85,9 @@ export const Chevron: I = (p) => <svg {...base(p)}><path d="M6 9l6 6 6-6" /></sv
 export const Stop: I = (p) => <svg {...base(p)}><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" /></svg>;
 export const Hold: I = (p) => <svg {...base(p)}><path d="M12 3v3M12 18v3" /><rect x="7" y="7" width="10" height="10" rx="2" /><path d="M10.5 10v4M13.5 10v4" /></svg>;
 export const Log: I = (p) => <svg {...base(p)}><path d="M5 4h10l4 4v12H5z" /><path d="M15 4v4h4M8 12h8M8 16h5" /></svg>;
+/** A video camera with a spark: the AI camera. */
+export const AiCamera: I = (p) => (
+  <svg {...base(p)}><rect x="3" y="7" width="13" height="11" rx="2" /><path d="M16 11l5-3v9l-5-3" /><path d="M7.5 10.5l1 2 2 1-2 1-1 2-1-2-2-1 2-1z" fill="currentColor" stroke="none" /></svg>
+);
+export const Phone: I = (p) => <svg {...base(p)}><rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 18h2" /></svg>;
+export const Frame: I = (p) => <svg {...base(p)}><rect x="3" y="6" width="18" height="12" rx="2" /></svg>;

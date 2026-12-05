@@ -1,5 +1,6 @@
 // Turns scan signals into suggested tags. Every rule combines evidence and explains itself in plain words.
-import { MAX_BLOBS, ScanResult, VideoFeatures } from './scan.worker';
+import type { ScanResult, VideoFeatures } from './scan.worker';
+import { MAX_BLOBS } from './limits';
 import { periodAt } from '../lib/time';
 import { Analysis, MatchEvent, PeriodSuggestion, Project, Side, Suggestion, uid } from '../lib/types';
 

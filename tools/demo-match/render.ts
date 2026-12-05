@@ -1,4 +1,5 @@
-// Broadcast-style 2.5D renderer for the demo match. Plain canvas 2D, one fixed main-stand camera.
+// Broadcast-style 2.5D renderer for the demo match. Plain canvas 2D, one main-stand camera.
+// The wide option instead films from one fixed tripod on the stand, the way most clubs record.
 import { PITCH, Player, Sim, Vec } from './sim';
 import { TEAMS } from './script';
 
@@ -19,6 +20,9 @@ export interface Projected {
   d: number; // depth
 }
 
+/** A fixed tripod high on the main stand at the halfway line, showing nearly the whole pitch. */
+export const WIDE = { on: false, pos: { x: 0, y: -66, z: 19 }, target: { x: 0, y: 4, z: 0 }, halfWidthM: 62 };
+
 export class Camera {
   pos: V3;
   f: number;
@@ -26,13 +30,13 @@ export class Camera {
   u: V3;
   fw: V3;
   constructor(public W: number, public H: number, sim: Sim) {
-    this.pos = v3(sim.cam.x * 0.42, -80, 27);
-    const tgt = v3(sim.cam.x, sim.cam.y, 0);
+    this.pos = WIDE.on ? v3(WIDE.pos.x, WIDE.pos.y, WIDE.pos.z) : v3(sim.cam.x * 0.42, -80, 27);
+    const tgt = WIDE.on ? v3(WIDE.target.x, WIDE.target.y, WIDE.target.z) : v3(sim.cam.x, sim.cam.y, 0);
     this.fw = norm(sub3(tgt, this.pos));
     this.r = norm(cross(this.fw, v3(0, 0, 1)));
     this.u = cross(this.r, this.fw);
     const dist = Math.hypot(tgt.x - this.pos.x, tgt.y - this.pos.y, tgt.z - this.pos.z);
-    const halfWidthM = 25 / sim.cam.zoom;
+    const halfWidthM = WIDE.on ? WIDE.halfWidthM : 25 / sim.cam.zoom;
     this.f = ((W / 2) * dist) / halfWidthM;
   }
   p(x: number, y: number, z = 0): Projected {
@@ -521,7 +525,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, sim: Sim, W: number, 
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
 
-  drawScoreBug(ctx, sim);
+  if (!WIDE.on) drawScoreBug(ctx, sim);
   ctx.save();
   ctx.font = '500 15px Barlow';
   ctx.fillStyle = 'rgba(233,239,234,0.55)';

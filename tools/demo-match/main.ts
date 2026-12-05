@@ -6,12 +6,16 @@ import '@fontsource/barlow-condensed/700.css';
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny';
 import { Sim, Vec } from './sim';
 import { buildScript, TEAMS } from './script';
-import { project, renderFrame } from './render';
+import { Camera, project, renderFrame, WIDE } from './render';
 import { synthAudio, toWav } from './audio';
 
-const W = 1280;
-const H = 720;
+const q = new URLSearchParams(location.search);
+// ?wide=1 films the same match from one fixed tripod, in 1080p like a club camera or phone.
+WIDE.on = q.has('wide');
+const W = WIDE.on ? 1920 : 1280;
+const H = WIDE.on ? 1080 : 720;
 const FPS = 25;
+const NAME = WIDE.on ? 'demo-wide' : 'demo';
 
 declare global {
   interface Window {
@@ -126,6 +130,17 @@ async function renderAll() {
     finalScore: dry.score,
   };
 
+  // Where the ball and every player really are, five times a second, for checking the AI camera.
+  const truth: { t: number; ball: [number, number]; players: [number, number][] }[] = [];
+  {
+    const s = new Sim(buildScript());
+    for (let t = 0; t < duration; t += 0.2) {
+      s.runTo(Math.round(t * 100) / 100);
+      const cam = new Camera(W, H, s);
+      truth.push({ t: r4(t), ball: pt(project(cam, s.ball.pos)), players: s.players.map((p) => pt(project(cam, p.pos))) });
+    }
+  }
+
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const source = new CanvasSource(canvas, { codec: 'avc', bitrate: 12e6, keyFrameInterval: 1 });
   output.addVideoTrack(source, { frameRate: FPS });
@@ -144,9 +159,10 @@ async function renderAll() {
   const video = (output.target as BufferTarget).buffer!;
   window.__status = 'audio';
   const audio = toWav(synthAudio(duration, dry.cues), 48000);
-  download('demo-video.mp4', video, 'video/mp4');
-  download('demo-audio.wav', audio, 'audio/wav');
-  download('demo-match.json', JSON.stringify(meta, null, 2), 'application/json');
+  download(`${NAME}-video.mp4`, video, 'video/mp4');
+  download(`${NAME}-audio.wav`, audio, 'audio/wav');
+  download(`${NAME === 'demo' ? 'demo-match' : NAME}.json`, JSON.stringify(meta, null, 2), 'application/json');
+  download(`${NAME}-truth.json`, JSON.stringify(truth), 'application/json');
   window.__status = 'done';
   window.__done = true;
 }
@@ -160,7 +176,6 @@ async function preview(t: number) {
   window.__done = true;
 }
 
-const q = new URLSearchParams(location.search);
 window.__done = false;
 if (q.has('render')) renderAll().catch((e) => { window.__status = 'error: ' + e; console.error(e); });
 else preview(Number(q.get('t') ?? 3)).catch((e) => { window.__status = 'error: ' + e; console.error(e); });

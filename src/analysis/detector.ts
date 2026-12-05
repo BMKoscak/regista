@@ -30,13 +30,15 @@ export interface DetectorSpec {
   rows: number;
   /** Whether this tier is good enough to look for the ball. */
   ball: boolean;
+  /** Most tiles per picture when the pitch is a thin strip and the tiles get smaller. */
+  maxTiles: number;
 }
 
 export const TIERS: Record<DetectorTier, DetectorSpec> = {
   // Small download, quick on any computer: players, no ball.
-  standard: { model: 'yolox_nano.onnx', size: 416, frameWidth: 960, cols: 2, rows: 1, ball: false },
+  standard: { model: 'yolox_nano.onnx', size: 416, frameWidth: 960, cols: 2, rows: 1, ball: false, maxTiles: 4 },
   // Twelve times the network and six tiles at full resolution: players and the ball.
-  strong: { model: 'yolox_s.onnx', size: 640, frameWidth: 1920, cols: 3, rows: 2, ball: true },
+  strong: { model: 'yolox_s.onnx', size: 640, frameWidth: 1920, cols: 3, rows: 2, ball: true, maxTiles: 8 },
 };
 
 let configured = false;
@@ -83,27 +85,40 @@ export class Detector {
     return new Detector(s, spec);
   }
 
-  /** Tiles as [x, y, w, h] in pixels, overlapping by a little so nobody is cut in half. */
-  tiles(w: number, h: number): [number, number, number, number][] {
-    const { cols, rows } = this.spec;
+  /**
+   * Tiles as [x, y, w, h] in pixels, overlapping by a little so nobody is cut in half. Only the rows
+   * between `y0` and `y1` (fractions) are covered. When that is a thin strip, as in a wide shot from
+   * the stand, the tiles get smaller and more numerous, so distant players are seen nearer full size.
+   */
+  tiles(w: number, h: number, y0 = 0, y1 = 1): [number, number, number, number][] {
+    const top = Math.max(0, Math.floor(y0 * h));
+    const rh = Math.max(1, Math.min(h, Math.ceil(y1 * h)) - top);
+    const { cols: c0, rows: r0, maxTiles } = this.spec;
+    const edge = Math.min(Math.max(w / c0, h / r0), rh);
+    let cols = Math.max(c0, Math.ceil(w / edge - 0.15));
+    let rows = Math.max(1, Math.ceil(rh / edge - 0.15));
+    while (cols * rows > maxTiles) {
+      if (rows > 1) rows--;
+      else cols--;
+    }
     const ox = cols > 1 ? Math.round(w * 0.06) : 0;
-    const oy = rows > 1 ? Math.round(h * 0.06) : 0;
-    const tw = Math.ceil(w / cols) + ox;
-    const th = Math.ceil(h / rows) + oy;
+    const oy = rows > 1 ? Math.round(rh * 0.06) : 0;
+    const tw = Math.min(w, Math.ceil(w / cols) + ox);
+    const th = Math.min(rh, Math.ceil(rh / rows) + oy);
     const out: [number, number, number, number][] = [];
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) {
         const x = Math.max(0, Math.min(w - tw, Math.round((c * w) / cols - ox / 2)));
-        const y = Math.max(0, Math.min(h - th, Math.round((r * h) / rows - oy / 2)));
-        out.push([x, y, Math.min(tw, w), Math.min(th, h)]);
+        const y = Math.max(top, Math.min(top + rh - th, Math.round(top + (r * rh) / rows - oy / 2)));
+        out.push([x, y, tw, th]);
       }
     return out;
   }
 
-  /** Detect people and the ball in an RGBA frame. Only rows below `skyY` (0..1) are searched. */
-  async detect(px: Uint8ClampedArray, w: number, h: number): Promise<Det[]> {
+  /** Detect people and the ball in an RGBA frame, looking only between rows `y0` and `y1` (fractions). */
+  async detect(px: Uint8ClampedArray, w: number, h: number, y0 = 0, y1 = 1): Promise<Det[]> {
     const all: Det[] = [];
-    for (const t of this.tiles(w, h)) all.push(...(await this.runTile(px, w, h, t)));
+    for (const t of this.tiles(w, h, y0, y1)) all.push(...(await this.runTile(px, w, h, t)));
     return nms(all, 0.45);
   }
 

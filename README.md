@@ -6,11 +6,13 @@
 
 <p align="center">
   Football video analysis that runs in your browser or as a desktop app.<br>
-  It watches the match, suggests what to tag, follows players and writes up what it found.
+  It watches the match, suggests what to tag, films it again with an AI camera and writes up what it found.
 </p>
 
 <p align="center">
   <a href="https://thebenn.me/regista/"><b>Open Regista</b></a>
+  &nbsp;|&nbsp;
+  <a href="https://thebenn.me/regista/?demo=camera">See the AI camera</a>
   &nbsp;|&nbsp;
   <a href="https://thebenn.me/regista/?demo=scan">Watch it analyse the demo</a>
   &nbsp;|&nbsp;
@@ -28,6 +30,30 @@ Your video never leaves your computer. There is no account, no upload and no ser
 **Download the desktop app:** [Windows](https://github.com/BMKoscak/regista/releases/latest/download/Regista-Setup.exe) | [macOS (Apple silicon)](https://github.com/BMKoscak/regista/releases/latest/download/Regista-mac.dmg) | [Linux](https://github.com/BMKoscak/regista/releases/latest/download/Regista-linux.AppImage). It is the same app with room for language models more than ten times bigger than the browser can hold, run on your graphics card. See [Desktop app](#desktop-app).
 
 The name comes from the *regista*, the deep-lying playmaker who reads the game and directs it. In Italian the word also means film director.
+
+## The AI camera
+
+Most clubs film a match the cheap way: one camera on a tripod on the stand, wide enough to see the whole pitch. The players come out small, nothing follows the ball, and the video is tiring to watch and useless on a phone. The AI camera films that recording again. After **Analyse match** Regista knows where the players are in every picture, and it moves a virtual camera inside the frame: it pans with the play, zooms in when the play is tight and out when it opens up, starts moving a moment before the play does, and never pans faster than a camera operator would.
+
+<p align="center">
+  <img src="docs/ai-camera.webp" alt="The wide demo match from one fixed camera on the stand, with the AI camera's crop drawn on it as a lime box that pans and zooms with the play. Below, the zoomed landscape picture it produces; on the right, the vertical 9:16 version for phones" width="880">
+</p>
+
+- Switch it on under the video. The camera button shows the landscape view, and the phone button shows how a vertical reel will look.
+- Export reels in landscape, vertical (9:16) or square (1:1). With the AI camera on, the export first looks at every clip five times a second for a closer camera path, then crops each frame. Your drawings, followed players and captions are placed to match.
+- It needs a video file it can read, so not YouTube. It does most on a wide, fixed shot. On footage where a camera operator already follows the play, it zooms in a little and frames vertical reels.
+
+How well it follows, on a version of the demo match filmed from one fixed camera, where the true position of the ball is known in every frame. This is the share of time the ball stays in the picture:
+
+| Reel shape | AI camera | Fixed crop in the centre |
+| --- | --- | --- |
+| Landscape, zoomed in about 1.9 times | 99% | 48% |
+| Square | 95% | 51% |
+| Vertical | 71 to 76% | 31% |
+
+The camera works from the players, because in a full-pitch shot the ball is a few pixels wide and the detector cannot find it. Vertical is the hard case: a 9:16 slice of a wide shot is narrow, so when the ball is switched quickly from one wing to the other the camera arrives late. Real club footage has not been measured yet; if you can share some, open an issue.
+
+[See the AI camera on the demo](https://thebenn.me/regista/?demo=camera).
 
 ## What it works out on its own
 
@@ -116,7 +142,7 @@ The installers are not signed yet. The first time, Windows says it protected you
 | **Match sheet** | **Export** |
 | ![The match sheet: score, team comparison bars, match flow, goals and player tables](docs/match-sheet.png) | ![The export dialog with reel options](docs/export.png) |
 | **Walkthrough** | **Command menu** |
-| ![The walkthrough card on the demo match with two of eight steps done, pointing at the Analyse match button](docs/walkthrough.png) | ![The command menu after typing goal: both goals as clips with minute and scorer, then the Analyse match command](docs/command-menu.png) |
+| ![The walkthrough card on the demo match with two of nine steps done, pointing at the Analyse match button](docs/walkthrough.png) | ![The command menu after typing goal: both goals as clips with minute and scorer, then the Analyse match command](docs/command-menu.png) |
 
 Tagging and drawing by hand still works the way it always did:
 
@@ -132,14 +158,14 @@ Regista is meant for them: open a match, tag it in real time, and send the team 
 
 ## How to use it
 
-The quickest way in is **Learn with the demo match** on the start screen. It opens an untagged match with a short checklist (play, tag, scan, keep a suggestion, draw, follow a player, read the Analyst, export a reel) that ticks itself off as you do each one. **Show me** points at the control for the current step. You can reopen the checklist any time from the help button in the top bar.
+The quickest way in is **Learn with the demo match** on the start screen. It opens an untagged match with a short checklist (play, tag, scan, keep a suggestion, switch on the AI camera, draw, follow a player, read the Analyst, export a reel) that ticks itself off as you do each one. **Show me** points at the control for the current step. You can reopen the checklist any time from the help button in the top bar.
 
 1. Open [Regista](https://thebenn.me/regista/) and drop a match video on the centre spot, paste a link, or start with the demo match.
 2. Set both team colours under **Squads** so the scan can tell the shirts apart, and add the players. Pasting a team sheet with one `7 Name` per line is the quickest way.
 3. Click **Analyse match**. While it runs you can keep working. When it finishes, review the **Suggested** tab and put any kick-off it found on the match clock. Without a scan, click **Set kick-off** under the video when the referee starts each half.
 4. Play the match and tag what the scan missed. Type the shirt number right after a tag if you want the player on it.
 5. Pause on a moment worth explaining, click **Draw on frame**, and draw or follow a player.
-6. Read the **Analyst** tab, filter the clips you want and click **Export reel**.
+6. Read the **Analyst** tab, filter the clips you want and click **Export reel**. Pick vertical or square with the AI camera for a reel to post from a phone.
 
 ### Keyboard shortcuts
 
@@ -210,6 +236,7 @@ src/
     vision.ts       grass, player shapes, shirt-colour teams, camera pan, cuts
     detect.ts       turns the signals into suggestions, each with a reason
     track.worker.ts follows one player through a clip
+    limits.ts       sizes shared by the workers and the page
   components/     views and panels (tag pad, timeline, telestrator, suggestions, analyst)
   lib/
     analysis.ts   running the scan and accepting or skipping suggestions
@@ -218,12 +245,14 @@ src/
     actions.ts    every change to a project goes through here
     player.ts     frame stepping, playlists, holding on drawings
     youtube.ts    YouTube embed wrapped to behave like a <video> element
+    camera.ts     the AI camera: a smooth camera path from player positions, and the crop for each shape
     draw.ts       drawing renderer shared by the editor and the exporter
-    export.ts     reel export: decode clips, draw captions and drawings, encode
+    export.ts     reel export: decode clips, crop with the AI camera, draw captions and drawings, encode
     stats.ts      match sheet numbers and CSV
 desktop/          Electron main process, the model list and the preload bridge
 scripts/          downloads the detector models after npm install
 tools/demo-match/ the generated demo match (simulation, renderer, audio)
+tools/ai-camera/  a viewer that plays a video with the AI camera's crops drawn on it
 ```
 
 `npm run desktop` starts the desktop app from source. `npm run dist:desktop` builds the installer for the system you are on. Raising "version" in package.json and pushing builds all three on GitHub Actions and publishes them as a release.
@@ -236,9 +265,17 @@ The demo footage is generated, so it carries no copyright or privacy issues. `to
 npm run demo:render
 ```
 
+The same match is also rendered from one fixed camera on the stand, in 1080p like a club camera, for the AI camera demo. That render writes the true position of the ball and every player five times a second to `tools/demo-match/out/demo-wide-truth.json`, which is how the numbers in [The AI camera](#the-ai-camera) were measured:
+
+```bash
+npm run demo:render -- --wide
+```
+
+The analysis the wide demo opens with is Regista's own scan of that video, saved with it so the AI camera works straight away. With the dev server running, open `/tools/ai-camera/` to watch the camera's crops drawn on the wide shot.
+
 ## Ideas that would fit
 
-Vimeo links, two camera angles side by side, tagging live from a phone on the touchline, sharing a read-only review link, a detector fine-tuned on football footage, and a pitch map that turns camera position into real pitch coordinates. Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+A reel for each player with your notes on their clips, tagging by voice, reading and writing Sportscode and Nacsport timelines, a season view across matches, translations, Vimeo links, two camera angles side by side, sharing a read-only review link, a detector fine-tuned on football footage (it would let the AI camera follow the ball itself on wide shots), and a pitch map that turns camera position into real pitch coordinates. Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

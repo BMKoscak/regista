@@ -89,6 +89,11 @@ export async function runAnalysis(detail?: ScanDetail) {
     if (!project || project.id !== p0.id) return;
     const d = detect(result, project);
     const next = toAnalysis(result, d, step);
+    if (result.video) {
+      const { followTrack } = await import('./camera');
+      const v = project.video;
+      next.follow = followTrack(result.video, v?.width && v?.height ? v.width / v.height : 16 / 9);
+    }
     // A kick-off already on the match clock needs no button.
     for (const ps of next.periods) if (project.periods.some((x) => x.label === ps.label && Math.abs(x.videoTime - ps.time) < 10)) ps.applied = true;
     // Keep earlier decisions when scanning again.

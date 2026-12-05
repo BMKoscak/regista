@@ -11,7 +11,7 @@ export interface ScanHandle {
 
 export function startScan(
   source: Blob | string,
-  opts: { step: number; audio: boolean; video: boolean; tier: DetectorTier | null; base: string },
+  opts: { step: number; audio: boolean; video: boolean; tier: DetectorTier | null; base: string; stamps?: number[] },
   onProgress: (stage: string, fraction: number, backend?: string) => void,
 ): ScanHandle {
   const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });

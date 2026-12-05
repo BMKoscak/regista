@@ -4,7 +4,7 @@ import { deleteProject, listProjects } from '../lib/persist';
 import { store, toast } from '../lib/store';
 import { runAnalysis } from '../lib/analysis';
 import { Project } from '../lib/types';
-import { Cone, Download, Github, Mark, Play, Trash } from './Icons';
+import { AiCamera, Cone, Download, Github, Mark, Play, Trash } from './Icons';
 import { tour } from '../lib/tour';
 import { desktop, DOWNLOAD_URL } from '../lib/llm';
 import { LinkForm } from './LinkForm';
@@ -55,21 +55,24 @@ export function StartScreen() {
       .catch(() => setRecent([]));
   }, []);
 
-  // Shareable entry points: ?demo opens the demo match, ?video=<link> opens a YouTube or video link.
+  // Shareable entry points: ?demo opens the demo match (?demo=scan watches it analyse, ?demo=camera shows
+  // the AI camera on the wide shot), ?video=<link> opens a YouTube or video link.
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     const video = q.get('video');
     if (!q.has('demo') && !video) return;
     history.replaceState(null, '', location.pathname);
     if (video) openLink(video);
+    else if (q.get('demo') === 'camera') demo(false, false, true);
     else demo(q.get('demo') === 'scan');
   }, []);
 
-  async function demo(scan = false, learn = false) {
+  async function demo(scan = false, learn = false, wide = false) {
     setLoadingDemo(true);
     try {
       if (learn) tour.start(true);
-      await openDemo(scan || learn);
+      await openDemo(scan || learn, wide);
+      if (wide) store.set({ cameraMode: 'follow' });
       if (scan && !learn) {
         store.set({ clipTab: 'suggested' });
         runAnalysis();
@@ -137,6 +140,9 @@ export function StartScreen() {
               <LinkForm />
               <button className="btn learn" onClick={() => demo(false, true)} disabled={loadingDemo} title="Opens the demo match with a checklist that ticks itself off as you go">
                 <Cone /> {loadingDemo ? 'Loading the demo match…' : 'Learn with the demo match'}
+              </button>
+              <button className="btn learn" onClick={() => demo(false, false, true)} disabled={loadingDemo} title="The demo match filmed from one fixed camera on the stand, with the AI camera following the play">
+                <AiCamera /> See the AI camera on a wide shot
               </button>
               <div className="quiet-actions">
                 <button className="btn btn-ghost" onClick={() => demo()} disabled={loadingDemo} title="The demo match with every moment already tagged">

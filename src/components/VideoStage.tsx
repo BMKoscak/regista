@@ -4,11 +4,12 @@ import { YouTubeVideo } from '../lib/youtube';
 import { LinkForm } from './LinkForm';
 import { DRAW_COLORS, hitDrawing, renderDrawings } from '../lib/draw';
 import { player, usePlayerState, useTime } from '../lib/player';
-import { store, Tool, useApp } from '../lib/store';
+import { store, toast, Tool, useApp } from '../lib/store';
 import { clockLabel, periodAt, timecode } from '../lib/time';
 import { Drawing } from '../lib/types';
 import * as I from './Icons';
 import { deleteTracker, followFrom, playersOnFrame, renderPlayerMarks, renderTrackers, SeenPlayer, stopFollow, trackersAt, updateTracker } from '../lib/track';
+import { CameraMode, cropAt, FULL, maxZoom, mixCrop } from '../lib/camera';
 
 const TOOLS: { id: Tool; label: string; icon: (p: object) => JSX.Element; hint: string }[] = [
   { id: 'select', label: 'Select and move', icon: I.Cursor, hint: 'Drag a drawing or its handles. Drag the middle of an arrow to bend it.' },
@@ -55,6 +56,69 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
   const following = useApp((s) => s.following);
   const [seen, setSeen] = useState<SeenPlayer[] | null>(null);
   const { playing } = usePlayerState();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const maskRef = useRef<HTMLDivElement>(null);
+  const rectRef = useRef(rect);
+  rectRef.current = rect;
+  const track = project.analysis?.follow ?? null;
+
+  // The AI camera: every frame, pan and zoom the picture (and everything drawn on it) to the crop the
+  // camera path asks for. Switching modes eases between the full picture and the camera.
+  useEffect(() => {
+    const frame = frameRef.current;
+    const mask = maskRef.current;
+    const stage = stageRef.current;
+    if (!frame || !mask || !stage) return;
+    const srcAspect = (project.video?.width || 16) / (project.video?.height || 9);
+    const zmax = maxZoom(project.video?.height || 720);
+    let raf = 0;
+    let k = 0;
+    let last = performance.now();
+    let shape: 'landscape' | 'vertical' = 'landscape';
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const s = store.get();
+      const on = !!track && s.cameraMode !== 'full' && !s.drawMode && s.media?.kind !== 'youtube';
+      if (on) shape = s.cameraMode === 'vertical' ? 'vertical' : 'landscape';
+      const target = on ? 1 : 0;
+      k += (target - k) * (1 - Math.exp(-dt / 0.16));
+      if (Math.abs(target - k) < 0.002) k = target;
+      const R = rectRef.current;
+      if (k === 0 || !R.w) {
+        if (frame.style.transform) frame.style.transform = '';
+        mask.style.opacity = '0';
+        return;
+      }
+      const crop = mixCrop(FULL, cropAt(track, player.time, shape, srcAspect, zmax), k);
+      // Where the camera's picture sits in the stage: the video's own rectangle, or a 9:16 window.
+      let box = { x: R.x, y: R.y, w: R.w, h: R.h };
+      if (shape === 'vertical') {
+        // Leave room for the floating controls so the whole 9:16 picture stays visible.
+        const W = stage.clientWidth;
+        const H = stage.clientHeight - 104;
+        const bh = Math.min(H, (W * 16) / 9);
+        const bw = (bh * 9) / 16;
+        const v = { x: (W - bw) / 2, y: 12 + (H - bh) / 2, w: bw, h: bh };
+        box = { x: R.x + (v.x - R.x) * k, y: R.y + (v.y - R.y) * k, w: R.w + (v.w - R.w) * k, h: R.h + (v.h - R.h) * k };
+      }
+      const z = box.w / (crop.w * R.w);
+      const tx = box.x - z * (R.x + crop.x * R.w);
+      const ty = box.y + (box.h - z * crop.h * R.h) / 2 - z * (R.y + crop.y * R.h);
+      frame.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+      mask.style.left = `${box.x}px`;
+      mask.style.top = `${box.y}px`;
+      mask.style.width = `${box.w}px`;
+      mask.style.height = `${box.h}px`;
+      mask.style.opacity = String(k);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      frame.style.transform = '';
+    };
+  }, [track, project.video?.width, project.video?.height]);
 
   // Find players on the frame being shown (paused, or a few times a second while playing).
   useEffect(() => {
@@ -341,23 +405,40 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
   return (
     <>
       <div ref={stageRef} className={`stage ${drawMode ? 'drawing' : ''} tool-${tool}`}>
-        {media?.kind === 'youtube' ? (
-          <>
-            <div className="yt-host" ref={ytHostRef} />
-            {/* Clicks land here, not in YouTube's frame, so keyboard shortcuts keep working. */}
-            <div className="yt-shield" onClick={() => !drawMode && player.toggle()} />
-            {ytState !== 'ready' && (
-              <div className="stage-empty">
-                <div>
-                  <p>{ytState === 'loading' ? 'Loading the YouTube video…' : ytState}</p>
-                  {ytState !== 'loading' && <LinkForm label="Try another link" />}
-                </div>
-              </div>
-            )}
-          </>
-        ) : media ? (
-          <video ref={videoRef} src={media.url} playsInline preload="auto" onClick={() => !drawMode && player.toggle()} />
-        ) : (
+        <div className="frame" ref={frameRef}>
+          {media?.kind === 'youtube' ? (
+            <>
+              <div className="yt-host" ref={ytHostRef} />
+              {/* Clicks land here, not in YouTube's frame, so keyboard shortcuts keep working. */}
+              <div className="yt-shield" onClick={() => !drawMode && player.toggle()} />
+            </>
+          ) : media ? (
+            <video ref={videoRef} src={media.url} playsInline preload="auto" onClick={() => !drawMode && player.toggle()} />
+          ) : null}
+          <canvas ref={trackCanvasRef} className="overlay" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: 'none' }} />
+          <canvas
+            ref={canvasRef}
+            className="overlay"
+            style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: drawMode ? 'auto' : 'none' }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onPointerLeave={() => setHover(null)}
+            onDoubleClick={() => (tool === 'zone' || tool === 'line') && finishPoly()}
+          />
+        </div>
+        <div className="crop-mask" ref={maskRef} aria-hidden="true">
+          <span>AI camera</span>
+        </div>
+        {media?.kind === 'youtube' && ytState !== 'ready' && (
+          <div className="stage-empty">
+            <div>
+              <p>{ytState === 'loading' ? 'Loading the YouTube video…' : ytState}</p>
+              {ytState !== 'loading' && <LinkForm label="Try another link" />}
+            </div>
+          </div>
+        )}
+        {!media && (
           <div className="stage-empty">
             <div>
               <p>
@@ -369,17 +450,6 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
             </div>
           </div>
         )}
-        <canvas ref={trackCanvasRef} className="overlay" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: 'none' }} />
-        <canvas
-          ref={canvasRef}
-          className="overlay"
-          style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: drawMode ? 'auto' : 'none' }}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerLeave={() => setHover(null)}
-          onDoubleClick={() => (tool === 'zone' || tool === 'line') && finishPoly()}
-        />
         {following && (
           <div className="queue-badge">
             Following the player, {Math.round(following.fraction * 100)}%
@@ -573,6 +643,7 @@ function Transport({ fps, time, clock, periodLabel, disabled }: { fps: number; t
           )}
         </button>
         <span className="spacer" />
+        <CameraSwitch disabled={disabled} />
         <PlayersToggle disabled={disabled} />
         <button
           className="icon-btn hold-toggle"
@@ -650,6 +721,47 @@ function Scrubber({ disabled, time }: { disabled: boolean; time: number }) {
           {clockLabel(hoverT, project.periods) ?? timecode(hoverT)}
         </span>
       )}
+    </div>
+  );
+}
+
+/** Full picture, or the AI camera following the play in landscape or vertical. */
+function CameraSwitch({ disabled }: { disabled: boolean }) {
+  const mode = useApp((s) => s.cameraMode);
+  const ready = useApp((s) => !!s.project?.analysis?.follow);
+  const scanning = useApp((s) => !!s.scan);
+  const yt = useApp((s) => s.media?.kind === 'youtube');
+  const locked = useApp((s) => s.media?.kind === 'url' && !s.media.readable);
+  const shown: CameraMode = ready ? mode : 'full';
+  const off = disabled || yt || locked;
+  const pick = (m: CameraMode) => {
+    store.set({ cameraMode: m });
+    if (m === 'full' || ready) return;
+    if (scanning) toast('The AI camera switches on when the analysis finishes.');
+    else {
+      toast('The AI camera follows what Analyse match finds. It switches on when the scan is done.');
+      store.set({ dialog: 'scan' });
+    }
+  };
+  const why = off ? 'The AI camera needs a video file it can read' : null;
+  return (
+    <div className="seg cam-switch" role="group" aria-label="View" data-tour="camera">
+      <button aria-pressed={shown === 'full'} onClick={() => pick('full')} aria-label="Full picture" title="Full picture">
+        <I.Frame />
+      </button>
+      <button className="ai-opt" aria-pressed={shown === 'follow'} disabled={off} onClick={() => pick('follow')} aria-label="AI camera" title={why ?? 'AI camera: pans and zooms with the play'}>
+        <I.AiCamera />
+      </button>
+      <button
+        className="ai-opt"
+        aria-pressed={shown === 'vertical'}
+        disabled={off}
+        onClick={() => pick('vertical')}
+        aria-label="AI camera, vertical"
+        title={why ?? 'AI camera, vertical: how a 9:16 reel for phones will look'}
+      >
+        <I.Phone />
+      </button>
     </div>
   );
 }

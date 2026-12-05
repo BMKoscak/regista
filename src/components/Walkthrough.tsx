@@ -8,7 +8,7 @@ import { openPalette } from './CommandMenu';
 import { Check, Chevron, Close, Cone, Github, Help, Keyboard, Log, Search } from './Icons';
 
 /** Controls that only exist in the Analyse view. */
-const ANALYSE_TARGETS = new Set(['play', 'tagpad', 'suggested', 'draw', 'tool-follow']);
+const ANALYSE_TARGETS = new Set(['play', 'tagpad', 'suggested', 'camera', 'draw', 'tool-follow']);
 
 function targetFor(step: StepInfo) {
   if (step.id === 'follow' && store.get().drawMode) return 'tool-follow';
@@ -37,6 +37,10 @@ export function Walkthrough() {
   useEffect(() => {
     if (view === 'analyst') tour.mark('analyst');
   }, [view]);
+  const aiCamera = useApp((s) => s.cameraMode !== 'full' && !!s.project?.analysis?.follow);
+  useEffect(() => {
+    if (aiCamera) tour.mark('camera');
+  }, [aiCamera]);
 
   // Move on to the next step whenever one is done.
   useEffect(() => {

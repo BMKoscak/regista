@@ -352,6 +352,18 @@ html.desktop.os-darwin .start-top { padding-left: 96px; }
 .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .stage-wrap.idle .stage { cursor: none; }
 .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* Everything that belongs to the picture moves together when the AI camera pans and zooms. */
+.frame { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.crop-mask {
+  position: absolute; z-index: 3; pointer-events: none; opacity: 0; border-radius: 4px;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.86), inset 0 0 0 1px rgba(200, 242, 64, 0.3);
+}
+.crop-mask span {
+  position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 8px;
+  border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--text); background: rgba(11, 13, 12, 0.62);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); white-space: nowrap;
+}
+.crop-mask span::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 8px rgba(200, 242, 64, 0.7); }
 .stage canvas.overlay { position: absolute; touch-action: none; z-index: 2; }
 .yt-host, .yt-shield { position: absolute; inset: 0; }
 .yt-host iframe { width: 100%; height: 100%; border: 0; display: block; }
@@ -414,6 +426,11 @@ html.desktop.os-darwin .start-top { padding-left: 96px; }
 .transport .clock:not(:has(b)) { align-items: center; color: var(--text-2); }
 .transport .select.rate { width: 62px; height: 30px; margin: 0 4px; background-color: var(--wash); border-color: transparent; font-size: 12.5px; font-weight: 500; }
 .transport .draw-btn { height: 32px; }
+.cam-switch { margin-right: 4px; }
+.cam-switch button { display: grid; place-items: center; width: 30px; padding: 0; height: 26px; }
+.cam-switch button svg { width: 16px; height: 16px; }
+.cam-switch button:disabled { opacity: 0.35; cursor: default; }
+.cam-switch button.ai-opt[aria-pressed='true'] { background: var(--lime-soft); color: var(--lime); box-shadow: inset 0 0 0 1px var(--lime-line); }
 
 .scrub { position: relative; height: 16px; margin: 0 6px 2px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
 .scrub.off { opacity: 0.35; pointer-events: none; }
@@ -607,6 +624,11 @@ html.desktop.os-darwin .start-top { padding-left: 96px; }
 .period-finds { display: grid; gap: 6px; }
 .period-find { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .period-find svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--lime); }
+.shape-pick { display: flex; width: 100%; }
+.shape-pick button { flex: 1; height: 30px; }
+.shape-pick button small { color: var(--text-3); font-size: 11px; margin-left: 3px; }
+.shape-pick button.ai-opt[aria-pressed='true'] { background: var(--lime-soft); color: var(--lime); box-shadow: inset 0 0 0 1px var(--lime-line); }
+.field-note { margin: -6px 0 0; font-size: 12px; color: var(--text-3); line-height: 1.45; }
 .detail-pick { display: grid; gap: 6px; }
 .detail-pick label, .desktop-models li {
   display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md); cursor: pointer;

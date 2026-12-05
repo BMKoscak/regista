@@ -312,6 +312,26 @@ export function histDistance(a: Float32Array, b: Float32Array) {
 
 // ------------------------------------------------------------------ detector helpers
 
+/**
+ * The rows of the picture that hold the pitch, from the last analyseFrame mask, as [top, bottom] fractions.
+ * A wide shot from the stand shows the pitch in a strip under the crowd; players only stand in that strip.
+ */
+export function pitchRows(mask: Uint8Array, w = VW, h = VH): [number, number] {
+  let top = -1;
+  let bottom = -1;
+  for (let y = 0; y < h; y++) {
+    let on = 0;
+    for (let x = 0; x < w; x++) if (mask[y * w + x]) on++;
+    if (on > w * 0.25) {
+      if (top < 0) top = y;
+      bottom = y;
+    }
+  }
+  if (top < 0) return [0, 1];
+  // Room above the far touchline for the players standing on it.
+  return [Math.max(0, top / h - 0.07), Math.min(1, (bottom + 1) / h + 0.02)];
+}
+
 /** Share of pitch (grass or something standing on the pitch) under a point, from the last analyseFrame mask. */
 export function pitchUnder(mask: Uint8Array, x: number, y: number, w = VW, h = VH): number {
   const cx = Math.round(x * w);

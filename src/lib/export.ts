@@ -9,11 +9,23 @@ import { renderTrackers } from './track';
 import { playerLabel, reelPlan, telesInRange, END_S, TITLE_S } from './clips';
 import { minuteLabel } from './time';
 import { MatchEvent, Project } from './types';
+import { CameraTrack, Crop, cropAt, FULL, followTrack, maxZoom, Shape, sliceTrack } from './camera';
+import { MAX_BLOBS } from '../analysis/limits';
+import type { DetectorTier } from '../analysis/detector';
 
 export interface ReelOptions {
   events: MatchEvent[];
   title: string;
-  height: number; // output height; capped at the source height
+  /** Output size: the height of a landscape reel, the width of a vertical or square one. Capped at the source height. */
+  height: number;
+  /** Landscape keeps the source shape; vertical (9:16) and square crop it for phones and socials. */
+  shape: Shape;
+  /** Full picture, or the AI camera panning and zooming with the play. */
+  camera: 'full' | 'follow';
+  /** Detector for the AI camera's close look at each clip; null skips it and uses the match scan. */
+  tier: DetectorTier | null;
+  /** Site root that holds the detector models. */
+  base: string;
   titleCard: boolean;
   captions: boolean;
   holdDrawings: boolean;
@@ -52,8 +64,15 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
 
   const srcW = await vTrack.getDisplayWidth();
   const srcH = await vTrack.getDisplayHeight();
-  const H = Math.min(o.height, srcH) & ~1;
-  const W = Math.round((srcW * H) / srcH / 2) * 2;
+  const srcAspect = srcW / srcH;
+  const short = Math.min(o.height, srcH) & ~1;
+  const W = o.shape === 'landscape' ? Math.round((srcAspect * short) / 2) * 2 : short;
+  const H = o.shape === 'vertical' ? Math.round((short * 16) / 9 / 2) * 2 : short;
+  // Cropping needs the source at full size; the plain landscape reel can decode straight to the output size.
+  const cropping = o.shape !== 'landscape' || o.camera === 'follow';
+  const DW = cropping ? Math.min(srcW, 2560) & ~1 : W;
+  const DH = cropping ? Math.round(DW / srcAspect / 2) * 2 : H;
+  const zmax = maxZoom(srcH);
   const fps = Math.min(60, p.video?.fps ?? 25);
   const sr = audioOk ? await aTrack!.getSampleRate() : 48000;
   const channels = audioOk ? Math.min(2, await aTrack!.getNumberOfChannels()) : 2;
@@ -84,8 +103,22 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
   if (aSource) output.addAudioTrack(aSource);
   await output.start();
 
-  const sink = new CanvasSink(vTrack, { width: W, height: H, fit: 'contain', poolSize: 2 });
+  const sink = new CanvasSink(vTrack, { width: DW, height: DH, fit: cropping ? 'fill' : 'contain', poolSize: 2 });
   const aSink = audioOk ? new AudioBufferSink(aTrack!) : null;
+
+  // The AI camera takes a closer look at each clip first, then the picture is cropped frame by frame.
+  const cams = o.camera === 'follow' ? await followClips(p, source, o, srcAspect) : new Map<string, CameraTrack | null>();
+  const camShare = o.camera === 'follow' ? 0.25 : 0;
+  const cropFor = (e: MatchEvent, t: number): Crop => (cropping ? cropAt(cams.get(e.id) ?? null, t, o.shape, srcAspect, zmax) : FULL);
+  /** Draw something in source coordinates (drawings, followed players) so it lines up with the crop. */
+  const inCrop = (c: Crop, draw: (fw: number, fh: number) => void) => {
+    const fw = W / c.w;
+    const fh = H / c.h;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, -c.x * fw, -c.y * fh);
+    draw(fw, fh);
+    ctx.restore();
+  };
 
   const total = Math.max(1, Math.round(reelPlan(p, o.events, o) * fps));
   let frame = 0;
@@ -93,7 +126,7 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
     if (o.signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
     await vSource.add(frame / fps, 1 / fps);
     frame++;
-    if (frame % 5 === 0) o.onProgress(Math.min(0.995, frame / total), 'Encoding');
+    if (frame % 5 === 0) o.onProgress(Math.min(0.995, camShare + (1 - camShare) * (frame / total)), 'Encoding');
   };
   const silence = async (seconds: number) => {
     if (!aSource) return;
@@ -144,8 +177,12 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
       for await (const wc of sink.canvasesAtTimestamps(stamps)) {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, W, H);
-        if (wc) ctx.drawImage(wc.canvas, 0, 0);
-        renderTrackers(ctx, p.trackers, stamps[k], W, H);
+        const c = cropFor(e, stamps[k]);
+        if (wc) {
+          if (cropping) ctx.drawImage(wc.canvas, c.x * DW, c.y * DH, c.w * DW, c.h * DH, 0, 0, W, H);
+          else ctx.drawImage(wc.canvas, 0, 0);
+        }
+        inCrop(c, (fw, fh) => renderTrackers(ctx, p.trackers, stamps[k], fw, fh));
         const fade = o.fades ? Math.min(1, (k + 1) / FADE_FRAMES, (n - k) / FADE_FRAMES) : 1;
         if (o.captions) drawCaption(ctx, W, H, p, e, k / fps, o.title);
         if (fade < 1) {
@@ -161,7 +198,7 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
           const hn = Math.round(tl.hold * fps);
           for (let h = 0; h < hn; h++) {
             ctx.drawImage(freeze, 0, 0);
-            renderDrawings(ctx, tl.drawings, W, H, { progress: Math.min(1, h / (0.9 * fps)) });
+            inCrop(c, (fw, fh) => renderDrawings(ctx, tl.drawings, fw, fh, { progress: Math.min(1, h / (0.9 * fps)) }));
             await addFrame();
           }
           await silence(hn / fps);
@@ -170,7 +207,7 @@ export async function exportReel(p: Project, source: Blob | string, o: ReelOptio
         if (k >= n) break;
       }
       await audioRange(e.start + audioFrom / fps, e.start + n / fps, audioFrom === 0 && o.fades, o.fades);
-      o.onProgress(Math.min(0.995, frame / total), `Clip ${ci + 1} of ${o.events.length}`);
+      o.onProgress(Math.min(0.995, camShare + (1 - camShare) * (frame / total)), `Clip ${ci + 1} of ${o.events.length}`);
     }
 
     if (o.endCard) {
@@ -212,11 +249,13 @@ const BIB = '#C6F432';
 function drawCaption(ctx: CanvasRenderingContext2D, W: number, H: number, p: Project, e: MatchEvent, t: number, _title: string) {
   const tag = p.tags.find((x) => x.id === e.tagId);
   const team = p.teams[e.team];
-  const u = H / 720;
+  const u = Math.min(W, H) / 720;
   const k = easeOut(t / 0.35);
   if (k <= 0) return;
   const x = 40 * u;
-  const y = H - 56 * u - (e.note ? 30 * u : 0);
+  // Vertical reels keep the caption above the bottom fifth, where phone apps put their own buttons.
+  const bottom = H > W ? H * 0.2 : 56 * u;
+  const y = H - bottom - (e.note ? 30 * u : 0);
   const line1 = `${tag?.name ?? ''}`;
   const meta = [team.short, playerLabel(p, e), minuteLabel(e.time, p.periods)].filter(Boolean).join('   ');
   ctx.save();
@@ -250,7 +289,10 @@ function drawCaption(ctx: CanvasRenderingContext2D, W: number, H: number, p: Pro
 }
 
 function drawTitleCard(ctx: CanvasRenderingContext2D, W: number, H: number, p: Project, o: ReelOptions, t: number) {
-  const u = H / 720;
+  const u = Math.min(W, H) / 720;
+  // Square and vertical cards: same layout, nearer the edge and centred top to bottom.
+  const narrow = W <= H;
+  const dy = (H / u - 720) / 2;
   ctx.fillStyle = NIGHT;
   ctx.fillRect(0, 0, W, H);
   // Faint pitch lines behind the text.
@@ -271,7 +313,8 @@ function drawTitleCard(ctx: CanvasRenderingContext2D, W: number, H: number, p: P
   const out = t > TITLE_S - 0.35 ? (TITLE_S - t) / 0.35 : 1;
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(k, out));
-  const x = 120 * u;
+  ctx.translate(0, dy * u);
+  const x = (narrow ? 64 : 120) * u;
   ctx.fillStyle = BIB;
   ctx.fillRect(x, 230 * u, 70 * u * k, 6 * u);
   ctx.fillStyle = FLOOD;
@@ -300,7 +343,7 @@ function drawTitleCard(ctx: CanvasRenderingContext2D, W: number, H: number, p: P
 }
 
 function drawEndCard(ctx: CanvasRenderingContext2D, W: number, H: number, t: number) {
-  const u = H / 720;
+  const u = Math.min(W, H) / 720;
   ctx.fillStyle = NIGHT;
   ctx.fillRect(0, 0, W, H);
   const k = easeOut(t / 0.5);
@@ -341,4 +384,61 @@ function drawEndCard(ctx: CanvasRenderingContext2D, W: number, H: number, t: num
   ctx.fillStyle = MIST;
   ctx.fillText('Free football video analysis: github.com/BMKoscak/regista', cx, cy + 146 * u);
   ctx.restore();
+}
+
+// ------------------------------------------------------------------ AI camera
+
+/**
+ * A close look at the picture five times a second inside each clip, turned into a camera path.
+ * Falls back to the match scan's path, then to a centred crop, if the detector cannot run.
+ */
+async function followClips(p: Project, source: Blob | string, o: ReelOptions, aspect: number): Promise<Map<string, CameraTrack | null>> {
+  const out = new Map<string, CameraTrack | null>();
+  const fallback = (e: MatchEvent) => (p.analysis?.follow ? sliceTrack(p.analysis.follow, e.start, e.end) : null);
+  const STEP = 0.2;
+  const PAD = 1.5;
+  const ranges = o.events.map((e) => {
+    const a = Math.max(0, e.start - PAD);
+    const n = Math.max(2, Math.ceil((e.end + PAD - a) / STEP));
+    return { e, a, n };
+  });
+  const stamps = ranges.flatMap((r) => Array.from({ length: r.n }, (_, i) => r.a + i * STEP));
+  try {
+    const { startScan } = await import('../analysis/scan');
+    o.onProgress(0, 'Finding the play in each clip');
+    const handle = startScan(source, { step: STEP, audio: false, video: true, tier: o.tier, base: o.base, stamps }, (stage, f) =>
+      o.onProgress(0.25 * (stage === 'picture' ? f : 0), 'Finding the play in each clip'),
+    );
+    const onAbort = () => handle.cancel();
+    o.signal.addEventListener('abort', onAbort);
+    const res = await handle.promise.finally(() => o.signal.removeEventListener('abort', onAbort));
+    const v = res.video;
+    if (!v) throw new Error('no picture');
+    let i0 = 0;
+    for (const r of ranges) {
+      const i1 = i0 + r.n;
+      const cut = v.cut.slice(i0, i1);
+      cut[0] = 1; // each clip is its own shot
+      const sub = {
+        step: STEP,
+        t0: r.a,
+        grass: v.grass.subarray(i0, i1),
+        cut,
+        pan: v.pan.subarray(i0, i1),
+        count: v.count.subarray(i0, i1),
+        bx: v.bx.subarray(i0 * MAX_BLOBS, i1 * MAX_BLOBS),
+        by: v.by.subarray(i0 * MAX_BLOBS, i1 * MAX_BLOBS),
+        bh: v.bh.subarray(i0 * MAX_BLOBS, i1 * MAX_BLOBS),
+        ballX: v.ballX.subarray(i0, i1),
+        ballY: v.ballY.subarray(i0, i1),
+        top: v.top?.subarray(i0, i1),
+      };
+      out.set(r.e.id, followTrack(sub, aspect, r.n));
+      i0 = i1;
+    }
+  } catch (err) {
+    if ((err as DOMException).name === 'AbortError') throw err;
+    for (const r of ranges) out.set(r.e.id, fallback(r.e));
+  }
+  return out;
 }
