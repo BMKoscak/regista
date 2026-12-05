@@ -121,6 +121,10 @@ export interface Analysis {
   teamModel: { centers: [number, number, number][]; sides: [Side, Side] } | null;
   /** Share of time the camera spent in each team's attacking half. */
   territory: { home: number; away: number } | null;
+  /** Share of time each team had the ball, when the strong detector followed it. */
+  possession?: { home: number; away: number } | null;
+  /** Which player finder the scan used. */
+  finder?: 'standard' | 'strong' | 'shapes' | null;
   /** Crowd excitement per second, for the momentum chart. */
   excitement: number[];
   /** Camera position per second (0 = left end, 1 = right end), for territory by minute. */

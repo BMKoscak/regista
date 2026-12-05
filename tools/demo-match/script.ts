@@ -177,6 +177,46 @@ export function buildScript(): Step[] {
     dribble('A10', v(43.5, 3), 5.5),
     shot('A10', 2.4, 0.35, 'goal', { tags: [{ tag: 'Shot', team: A, player: 'A10' }] }),
     celebrate('A10', v(43, 30), 4.6),
-    wait(0.8),
+    // Cut to Riverside's kick-off after conceding.
+    transition('Kick-off', (sim) => {
+      const pos = lineUp(sim, 'home');
+      for (const p of sim.players) {
+        p.pos = { ...pos[p.id] };
+        p.vel = v(0, 0);
+        // Hold the line-up until the whistle.
+        p.target = { ...pos[p.id] };
+        p.lean = 0;
+        p.arms = 0;
+      }
+      sim.possession = 'home';
+      sim.netBulge = null;
+      sim.ball.inNet = false;
+      sim.ball.flight = null;
+      sim.ball.owner = 'H9';
+      sim.ball.pos = v(0, 0);
+      sim.cam.x = 0;
+      sim.cam.y = 0;
+    }),
+    wait(1.6),
+    whistle(),
+    call((sim) => sim.players.forEach((p) => (p.target = null))),
+    wait(0.4),
+    pass('H9', 'H8', { lead: 0 }),
+    wait(1.4),
   ];
+}
+
+/** Kick-off positions: both teams in their own half, the side not kicking off outside the centre circle. */
+function lineUp(s: Sim, kicking: 'home' | 'away'): Record<string, Vec> {
+  const out: Record<string, Vec> = {};
+  for (const p of s.players) {
+    const d = s.dir(p.team);
+    const depth = p.gk ? 50 : 3 + ((1 - p.base.x) / 2) * 30 + (p.team === kicking ? 0 : 7);
+    out[p.id] = v(-d * depth, p.gk ? 0 : p.base.y * 28 * d);
+  }
+  const d = s.dir(kicking);
+  const pair = kicking === 'home' ? ['H9', 'H8'] : ['A9', 'A10'];
+  out[pair[0]] = v(-d * 0.6, 0.5);
+  out[pair[1]] = v(-d * 1.4, -2.4);
+  return out;
 }

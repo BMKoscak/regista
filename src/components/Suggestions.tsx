@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   acceptAbove,
   acceptSuggestion,
   applyPeriodSuggestion,
   clearAnalysis,
+  hasGpu,
   openSuggestions,
   restoreSuggestion,
   runAnalysis,
+  saveDetail,
+  savedDetail,
+  ScanDetail,
   scanBlocker,
   selectSuggestion,
   skipSuggestion,
@@ -21,6 +25,7 @@ import { Check, Close, Scan, Swap } from './Icons';
 
 const PHASES: Record<string, string> = {
   sound: 'Listening to the crowd and the referee',
+  model: 'Starting the player detector',
   picture: 'Watching the picture',
   teams: 'Learning the shirt colours',
   thinking: 'Putting it together',
@@ -50,6 +55,41 @@ export function ScanButton() {
       <Scan /> {p ? `Analysing ${Math.round(p.done * 100)}%` : has ? 'Analysis' : 'Analyse match'}
       {p && <i className="scan-bar" style={{ width: `${p.done * 100}%` }} />}
     </button>
+  );
+}
+
+function DetailPicker() {
+  const [gpu, setGpu] = useState<boolean | null>(null);
+  const [detail, setDetail] = useState<ScanDetail>(savedDetail() ?? 'strong');
+  useEffect(() => {
+    hasGpu().then(setGpu);
+  }, []);
+  const pick = (d: ScanDetail) => {
+    setDetail(d);
+    saveDetail(d);
+  };
+  const strong = !!gpu && detail === 'strong';
+  return (
+    <div className="detail-pick" role="radiogroup" aria-label="How closely to look">
+      <label className={!strong ? 'on' : ''}>
+        <input type="radio" name="detail" checked={!strong} onChange={() => pick('standard')} />
+        <span>
+          <strong>Players</strong>
+          <small>A small detector that runs on any computer.</small>
+        </span>
+      </label>
+      <label className={strong ? 'on' : ''} aria-disabled={!gpu}>
+        <input type="radio" name="detail" checked={strong} disabled={!gpu} onChange={() => pick('strong')} />
+        <span>
+          <strong>Players and the ball</strong>
+          <small>
+            {gpu === false
+              ? 'Needs a graphics card this browser can use (WebGPU). Chrome, Edge and the desktop app have it.'
+              : 'A detector twelve times bigger, run on your graphics card. Finds shots and possession too.'}
+          </small>
+        </span>
+      </label>
+    </div>
   );
 }
 
@@ -119,10 +159,11 @@ export function ScanDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <>
               <p>
-                Regista listens to the crowd and the referee's whistle, and watches the camera and the shirts, then suggests moments to tag: goals, shots, fouls and free kicks,
-                corners, fast breaks and kick-offs. You accept or skip each one.
+                Regista listens to the crowd and the referee's whistle, finds the players (and the ball) with a trained detector, and follows the camera, then suggests moments to
+                tag: goals, shots, fouls and free kicks, corners, fast breaks and kick-offs. You accept or skip each one.
               </p>
-              <p className="muted small">It all runs on this computer. The video is never uploaded. A full match takes a few minutes.</p>
+              <p className="muted small">It all runs on this computer. The video is never uploaded. A full match takes a few minutes with a graphics card, longer without.</p>
+              <DetailPicker />
             </>
           )}
         </div>
@@ -140,7 +181,7 @@ export function ScanDialog({ onClose }: { onClose: () => void }) {
               )}
               <span className="spacer" />
               {a && !blocker && (
-                <button className="btn" onClick={runAnalysis}>
+                <button className="btn" onClick={() => runAnalysis()}>
                   Scan again
                 </button>
               )}
@@ -156,7 +197,7 @@ export function ScanDialog({ onClose }: { onClose: () => void }) {
                   Review suggestions
                 </button>
               ) : !a ? (
-                <button className="btn btn-primary" disabled={!!blocker} onClick={runAnalysis}>
+                <button className="btn btn-primary" disabled={!!blocker} onClick={() => runAnalysis()}>
                   <Scan /> Start scan
                 </button>
               ) : (
@@ -251,7 +292,7 @@ export function SuggestionList() {
         {blocker ? (
           <p className="muted small">{blocker}</p>
         ) : (
-          <button className="btn btn-primary" onClick={runAnalysis}>
+          <button className="btn btn-primary" onClick={() => runAnalysis()}>
             <Scan /> Analyse match
           </button>
         )}

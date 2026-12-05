@@ -1,12 +1,13 @@
 // Follows one player through the video: decode frames forward, find the player blobs in each,
 // and keep the one nearest to where the player should be, with the right shirt colour.
 import { ALL_FORMATS, BlobSource, CanvasSink, Input, UrlSource } from 'mediabunny';
-import { FrameScratch, analyseFrame, histDistance, histogram, PlayerBlob } from './vision';
+import { FrameScratch, VH, VW, analyseFrame, histDistance, histogram, pitchUnder, PlayerBlob, shirtColour } from './vision';
+import { Detector, PERSON } from './detector';
 
 export const TW = 640;
 export const TH = 360;
 
-export type TrackRequest = { source: Blob | string; start: number; end: number; step: number; at: [number, number] };
+export type TrackRequest = { source: Blob | string; start: number; end: number; step: number; at: [number, number]; base: string };
 export type TrackMessage = { type: 'progress'; fraction: number } | { type: 'done'; pts: ([number, number] | null)[]; found: boolean } | { type: 'error'; message: string };
 
 const post = (m: TrackMessage) => (self as unknown as Worker).postMessage(m);
@@ -27,8 +28,13 @@ async function track(req: TrackRequest): Promise<TrackMessage> {
   if (!vt || !(await vt.canDecode())) throw new Error('This browser cannot decode the video for tracking.');
   // Keep the frame's shape so distances mean the same across and down.
   const aspect = vt.displayWidth / vt.displayHeight;
-  const w = TW;
-  const h = Math.round(TW / aspect);
+  // The trained detector finds players far more reliably than shapes; fall back to shapes without it.
+  const det = await Detector.create(req.base, 'standard').catch(() => null);
+  const w = det ? Math.min(det.spec.frameWidth, vt.displayWidth) : TW;
+  const h = Math.round(w / aspect);
+  const small = new OffscreenCanvas(VW, VH);
+  const sctx = small.getContext('2d', { willReadFrequently: true })!;
+  const smallScratch = new FrameScratch();
   const sink = new CanvasSink(vt, { width: w, height: h, fit: 'fill', poolSize: 1 });
   const scratch = new FrameScratch(w, h);
   const n = Math.max(1, Math.round((req.end - req.start) / req.step));
@@ -57,7 +63,20 @@ async function track(req: TrackRequest): Promise<TrackMessage> {
     // A cut to another camera ends the track.
     if (prevHist && histDistance(prevHist, hist) > 0.35) break;
     [prevHist, hist] = [hist, prevHist ?? new Float32Array(64)];
-    const fa = analyseFrame(px, scratch, w, h);
+    let fa: { grass: number; blobs: PlayerBlob[] };
+    if (det) {
+      sctx.drawImage(wc.canvas as OffscreenCanvas, 0, 0, VW, VH);
+      const sfa = analyseFrame(sctx.getImageData(0, 0, VW, VH).data, smallScratch);
+      const people = (await det.detect(px, w, h)).filter(
+        (q) => q.cls === PERSON && q.y1 - q.y0 < 0.45 && pitchUnder(smallScratch.mask, (q.x0 + q.x1) / 2, Math.min(0.995, q.y1)) > 0.55,
+      );
+      const blobs: PlayerBlob[] = [];
+      for (const q of people) {
+        const c = shirtColour(px, w, h, q.x0, q.y0, q.x1, q.y1, sfa.grassRGB);
+        if (c) blobs.push({ x: (q.x0 + q.x1) / 2, y: q.y1, w: q.x1 - q.x0, h: q.y1 - q.y0, r: c[0], g: c[1], b: c[2], area: 0 });
+      }
+      fa = { grass: sfa.grass, blobs };
+    } else fa = analyseFrame(px, scratch, w, h);
     if (fa.grass < 0.3) break;
     const guess: [number, number] = [pos[0] + vel[0], pos[1] + vel[1]];
     // The gate widens while the player is hidden behind someone.
@@ -101,6 +120,7 @@ async function track(req: TrackRequest): Promise<TrackMessage> {
     if (i >= n) break;
   }
   input.dispose();
+  det?.release();
   // Trim the lost tail.
   while (pts.length && pts[pts.length - 1] === null) pts.pop();
   return { type: 'done', pts, found: pts.some(Boolean) };

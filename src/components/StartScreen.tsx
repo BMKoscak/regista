@@ -4,7 +4,8 @@ import { deleteProject, listProjects } from '../lib/persist';
 import { store, toast } from '../lib/store';
 import { runAnalysis } from '../lib/analysis';
 import { Project } from '../lib/types';
-import { Github, Mark, Play, Trash } from './Icons';
+import { Download, Github, Mark, Play, Trash } from './Icons';
+import { desktop, DOWNLOAD_URL } from '../lib/llm';
 import { LinkForm } from './LinkForm';
 
 export const REPO_URL = 'https://github.com/BMKoscak/regista';
@@ -97,9 +98,16 @@ export function StartScreen() {
           <Mark />
           regista
         </span>
-        <a href={REPO_URL} target="_blank" rel="noreferrer" className="btn btn-ghost">
-          <Github /> Source on GitHub
-        </a>
+        <span className="start-links">
+          {!desktop && (
+            <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" className="btn btn-ghost" title="Windows, macOS and Linux. Runs much bigger AI models on your graphics card.">
+              <Download /> Desktop app
+            </a>
+          )}
+          <a href={REPO_URL} target="_blank" rel="noreferrer" className="btn btn-ghost">
+            <Github /> Source on GitHub
+          </a>
+        </span>
       </header>
 
       <section className="pitch-hero">

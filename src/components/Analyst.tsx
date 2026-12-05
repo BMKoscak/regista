@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { buildInsights, Insight, matchBrief } from '../lib/insights';
-import { BROWSER_MODELS, ChatMsg, connectOllama, generate, hasWebGPU, llm, reportPrompt, SYSTEM_PROMPT, useLlm } from '../lib/llm';
+import { BROWSER_MODELS, ChatMsg, connectOllama, desktop, DesktopInfo, DOWNLOAD_URL, generate, hasWebGPU, llm, reportPrompt, SYSTEM_PROMPT, useLlm } from '../lib/llm';
 import { player } from '../lib/player';
 import { store, toast, useApp } from '../lib/store';
 import { minuteLabel } from '../lib/time';
@@ -352,14 +352,22 @@ function AiPanel({ project, insights, onCite }: { project: Project; insights: In
         A language model running on your computer turns the findings into a written report and answers questions about them. Nothing is sent to a server.
       </p>
       <div className="seg engine" role="group" aria-label="Where the model runs">
-        <button aria-pressed={kind === 'browser'} onClick={() => llm.set({ kind: 'browser', status: 'idle', message: '' })}>
-          In this browser
-        </button>
+        {desktop ? (
+          <button aria-pressed={kind === 'desktop'} onClick={() => llm.set({ kind: 'desktop', status: 'idle', message: '' })}>
+            This computer
+          </button>
+        ) : (
+          <button aria-pressed={kind === 'browser'} onClick={() => llm.set({ kind: 'browser', status: 'idle', message: '' })}>
+            In this browser
+          </button>
+        )}
         <button aria-pressed={kind === 'ollama'} onClick={() => llm.set({ kind: 'ollama', status: 'idle', message: '' })}>
           Ollama
         </button>
       </div>
-      {kind === 'browser' ? (
+      {kind === 'desktop' ? (
+        <DesktopModels busy={!!running} />
+      ) : kind === 'browser' ? (
         <div className="engine-opts">
           <select
             className="select"
@@ -375,7 +383,12 @@ function AiPanel({ project, insights, onCite }: { project: Project; insights: In
             ))}
           </select>
           <small className="muted">
-            {hasWebGPU() ? `${model.note}. Downloaded once, then kept in the browser.` : 'This browser has no WebGPU. Use Chrome or Edge, or switch to Ollama.'}
+            {hasWebGPU() ? `${model.note}. Downloaded once, then kept in the browser.` : 'This browser has no WebGPU. Use Chrome or Edge, or switch to Ollama.'} For models more
+            than ten times bigger,{' '}
+            <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
+              get the desktop app
+            </a>
+            .
           </small>
         </div>
       ) : (
@@ -478,5 +491,109 @@ function AiPanel({ project, insights, onCite }: { project: Project; insights: In
       </form>
       <p className="muted small">Small models make mistakes. The numbers link to the findings, so you can check each claim against the clips.</p>
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ desktop models
+
+const gb = (n: number) => `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)} GB`;
+
+function DesktopModels({ busy }: { busy: boolean }) {
+  const chosen = useLlm((s) => s.desktopModel);
+  const thinking = useLlm((s) => s.thinking);
+  const [info, setInfo] = useState<DesktopInfo | null>(null);
+  const [progress, setProgress] = useState<{ id: string; done: number; total: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () =>
+    desktop!.llm
+      .info()
+      .then((i) => {
+        setInfo(i);
+        // Pick a sensible default: the biggest downloaded model that fits, else the best fit for this machine.
+        if (!llm.get().desktopModel || !i.models.some((m) => m.id === llm.get().desktopModel)) {
+          const fits = i.models.filter((m) => m.minVram <= Math.max(i.machine.vram, 0));
+          const pick = i.models.find((m) => m.downloaded) ?? fits[0] ?? i.models[i.models.length - 1];
+          if (pick) llm.set({ desktopModel: pick.id });
+        }
+      })
+      .catch((e) => setError(String(e?.message ?? e)));
+
+  useEffect(() => {
+    refresh();
+    return desktop!.llm.onProgress((m) => setProgress(m));
+  }, []);
+
+  if (!info) return <p className="muted small">{error ?? 'Checking this computer…'}</p>;
+  const best = info.models.filter((m) => m.minVram <= info.machine.vram).map((m) => m.id);
+  const gpuName = info.machine.gpu ? String(info.machine.gpu).toUpperCase() : 'none found';
+
+  const download = async (id: string) => {
+    setError(null);
+    setProgress({ id, done: 0, total: 0 });
+    try {
+      await desktop!.llm.download(id);
+    } catch (e) {
+      if (!String((e as Error).message).includes('abort')) setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+    }
+    setProgress(null);
+    refresh();
+  };
+
+  return (
+    <div className="engine-opts desktop-models">
+      <small className="muted">
+        Graphics: {gpuName}
+        {info.machine.vram ? `, ${gb(info.machine.vram)}` : ''}. Memory: {gb(info.machine.ram)}.
+      </small>
+      <ul role="radiogroup" aria-label="Model">
+        {info.models.map((m) => {
+          const p = progress?.id === m.id ? progress : null;
+          return (
+            <li key={m.id} className={chosen === m.id ? 'on' : ''}>
+              <label>
+                <input type="radio" name="desktop-model" checked={chosen === m.id} onChange={() => llm.set({ desktopModel: m.id })} disabled={busy} />
+                <span>
+                  <strong>{m.label}</strong>
+                  {best[0] === m.id && <em>Best fit here</em>}
+                  <small>
+                    {gb(m.size)}. {m.needs}. {m.note}
+                  </small>
+                </span>
+              </label>
+              {p ? (
+                <div className="dl">
+                  <div className="progress">
+                    <i style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }} />
+                  </div>
+                  <small>
+                    {p.total ? `${gb(p.done)} of ${gb(p.total)}` : 'Starting'}
+                    <button className="btn btn-sm btn-ghost" onClick={() => desktop!.llm.cancelDownload()}>
+                      Cancel
+                    </button>
+                  </small>
+                </div>
+              ) : m.downloaded ? (
+                <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => desktop!.llm.remove(m.id).then(refresh)} title="Delete the model file to free space">
+                  Remove
+                </button>
+              ) : (
+                <button className="btn btn-sm" disabled={!!progress || busy} onClick={() => download(m.id)}>
+                  Download
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <label className="check small">
+        <input type="checkbox" checked={thinking} onChange={(e) => llm.set({ thinking: e.target.checked })} />
+        <span>
+          Let it think first
+          <small>Slower, and usually a sharper report.</small>
+        </span>
+      </label>
+      {error && <p className="engine-error">{error}</p>}
+    </div>
   );
 }

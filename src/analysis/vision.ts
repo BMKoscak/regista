@@ -20,6 +20,8 @@ export interface PlayerBlob {
 export interface FrameAnalysis {
   /** Share of the frame that is grass. Wide match shots are mostly grass; close-ups and crowd shots are not. */
   grass: number;
+  /** Average colour of the grass in this frame, to tell a green shirt from the pitch behind it. */
+  grassRGB: [number, number, number];
   blobs: PlayerBlob[];
 }
 
@@ -40,11 +42,19 @@ const isGrass = (r: number, g: number, b: number) => g > 38 && g > r * 1.06 && g
 export function analyseFrame(px: Uint8ClampedArray, s: FrameScratch, w = VW, h = VH): FrameAnalysis {
   const { mask, labels, stack } = s;
   let grassCount = 0;
+  let gR = 0,
+    gG = 0,
+    gB = 0;
   // 0 = outside the pitch, 1 = grass, 2 = something on the pitch.
   for (let i = 0, p = 0; i < w * h; i++, p += 4) {
     const gr = isGrass(px[p], px[p + 1], px[p + 2]);
     mask[i] = gr ? 1 : 0;
-    if (gr) grassCount++;
+    if (gr) {
+      grassCount++;
+      gR += px[p];
+      gG += px[p + 1];
+      gB += px[p + 2];
+    }
   }
   // Only things standing on the pitch count: between the first and last grass pixel of rows that are mostly grass.
   for (let y = 0; y < h; y++) {
@@ -122,7 +132,8 @@ export function analyseFrame(px: Uint8ClampedArray, s: FrameScratch, w = VW, h =
     if (!n) continue;
     blobs.push({ x: (minX + maxX + 1) / 2 / w, y: (maxY + 1) / h, w: bw / w, h: bh / h, r: r / n, g: g / n, b: b / n, area });
   }
-  return { grass: grassCount / (w * h), blobs };
+  const gn = Math.max(1, grassCount);
+  return { grass: grassCount / (w * h), grassRGB: [gR / gn, gG / gn, gB / gn], blobs };
 }
 
 // ------------------------------------------------------------------ teams
@@ -143,8 +154,8 @@ export interface TeamModel {
   shares: number[];
 }
 
-/** k-means (k = 3) over shirt colours; the two biggest groups are the teams, the smallest is referees and keepers. */
-export function learnTeams(samples: [number, number, number][], k = 3): TeamModel | null {
+/** k-means over shirt colours. The two biggest groups are the teams; the rest are referees, keepers and people on the touchline. */
+export function learnTeams(samples: [number, number, number][], k = 5): TeamModel | null {
   if (samples.length < 30) return null;
   const pts = samples.map((c) => toFeat(...c));
   // Farthest-point initialisation, deterministic.
@@ -297,4 +308,60 @@ export function histDistance(a: Float32Array, b: Float32Array) {
   let d = 0;
   for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]);
   return d / 2; // 0 = same picture, 1 = nothing in common
+}
+
+// ------------------------------------------------------------------ detector helpers
+
+/** Share of pitch (grass or something standing on the pitch) under a point, from the last analyseFrame mask. */
+export function pitchUnder(mask: Uint8Array, x: number, y: number, w = VW, h = VH): number {
+  const cx = Math.round(x * w);
+  const cy = Math.round(y * h);
+  let on = 0;
+  let all = 0;
+  for (let yy = cy - 1; yy <= cy + 2; yy++)
+    for (let xx = cx - 3; xx <= cx + 3; xx++) {
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      all++;
+      if (mask[yy * w + xx]) on++;
+    }
+  return all ? on / all : 0;
+}
+
+/** Mean shirt colour inside a person box: the chest area, skipping grass, skin-dark shadows and white lines. */
+export function shirtColour(
+  px: Uint8ClampedArray,
+  W: number,
+  H: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  grass: [number, number, number],
+): [number, number, number] | null {
+  const bh = y1 - y0;
+  const bw = x1 - x0;
+  const ya = Math.max(0, Math.floor((y0 + bh * 0.18) * H));
+  const yb = Math.min(H - 1, Math.ceil((y0 + bh * 0.5) * H));
+  const xa = Math.max(0, Math.floor((x0 + bw * 0.25) * W));
+  const xb = Math.min(W - 1, Math.ceil((x1 - bw * 0.25) * W));
+  let r = 0,
+    g = 0,
+    b = 0,
+    n = 0;
+  for (let yy = ya; yy <= yb; yy++)
+    for (let xx = xa; xx <= xb; xx++) {
+      const p = (yy * W + xx) * 4;
+      const R = px[p],
+        G = px[p + 1],
+        B = px[p + 2];
+      // Pitch showing between arms and body: close to this frame's grass colour.
+      if (Math.abs(R - grass[0]) + Math.abs(G - grass[1]) + Math.abs(B - grass[2]) < 70) continue;
+      const lum = R * 0.3 + G * 0.59 + B * 0.11;
+      if (lum < 22) continue;
+      r += R;
+      g += G;
+      b += B;
+      n++;
+    }
+  return n >= 3 ? [r / n, g / n, b / n] : null;
 }

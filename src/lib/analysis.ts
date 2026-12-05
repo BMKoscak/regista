@@ -6,12 +6,48 @@ import { Analysis, MatchEvent, Project, Side, Suggestion, TagType, uid } from '.
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-export type ScanPhase = 'sound' | 'picture' | 'teams' | 'thinking';
+export type ScanPhase = 'sound' | 'model' | 'picture' | 'teams' | 'thinking';
+export type ScanDetail = 'standard' | 'strong';
 
 export interface ScanState {
   phase: ScanPhase;
   fraction: number;
   startedAt: number;
+  detail: ScanDetail;
+  /** Where the detector runs: webgpu (graphics card), wasm (processor) or none. */
+  backend?: string;
+}
+
+let gpuChecked: Promise<boolean> | null = null;
+/** Whether this browser can run the strong detector on a graphics card. */
+export function hasGpu(): Promise<boolean> {
+  gpuChecked ??= (async () => {
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+    if (!gpu) return false;
+    try {
+      return !!(await gpu.requestAdapter());
+    } catch {
+      return false;
+    }
+  })();
+  return gpuChecked;
+}
+
+export function savedDetail(): ScanDetail | null {
+  try {
+    const v = localStorage.getItem('regista.scanDetail');
+    return v === 'standard' || v === 'strong' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDetail(d: ScanDetail) {
+  try {
+    localStorage.setItem('regista.scanDetail', d);
+  } catch {
+    /* private mode */
+  }
 }
 
 let cancelScan: (() => void) | null = null;
@@ -27,17 +63,23 @@ export function scanBlocker(): string | null {
 }
 
 /** Scan the whole video on this computer, then store the suggestions with the project. */
-export async function runAnalysis() {
+export async function runAnalysis(detail?: ScanDetail) {
   const s = store.get();
   const source = exportSource(s.media);
   const p0 = s.project;
   if (!source || !p0 || s.scan) return;
+  const gpu = await hasGpu();
+  // The strong detector needs a graphics card; on the processor alone it would take hours.
+  const chosen: ScanDetail = (detail ?? savedDetail() ?? (gpu ? 'strong' : 'standard')) === 'strong' && gpu ? 'strong' : 'standard';
   const duration = p0.video?.duration || player.duration || 0;
-  // Every quarter second for short videos, half a second for full matches.
-  const step = duration > 1500 ? 0.5 : 0.25;
-  store.set({ scan: { phase: 'sound', fraction: 0, startedAt: performance.now() } });
+  // Twice a second for clips and short videos, once a second for full matches.
+  const step = duration > 1500 ? 1 : 0.5;
+  store.set({ scan: { phase: 'sound', fraction: 0, startedAt: performance.now(), detail: chosen } });
   const [{ startScan }, { detect, toAnalysis }] = await Promise.all([import('../analysis/scan'), import('../analysis/detect')]);
-  const handle = startScan(source, { step, audio: true, video: true }, (phase, fraction) => store.set({ scan: { ...store.get().scan!, phase: phase as ScanPhase, fraction } }));
+  const base = new URL(import.meta.env.BASE_URL, location.href).href;
+  const handle = startScan(source, { step, audio: true, video: true, tier: chosen, base }, (phase, fraction, backend) =>
+    store.set({ scan: { ...store.get().scan!, phase: phase as ScanPhase, fraction, backend: backend ?? store.get().scan?.backend } }),
+  );
   cancelScan = handle.cancel;
   try {
     const result = await handle.promise;
@@ -46,6 +88,8 @@ export async function runAnalysis() {
     if (!project || project.id !== p0.id) return;
     const d = detect(result, project);
     const next = toAnalysis(result, d, step);
+    // A kick-off already on the match clock needs no button.
+    for (const ps of next.periods) if (project.periods.some((x) => x.label === ps.label && Math.abs(x.videoTime - ps.time) < 10)) ps.applied = true;
     // Keep earlier decisions when scanning again.
     const prev = project.analysis;
     if (prev) {

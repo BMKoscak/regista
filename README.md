@@ -5,7 +5,7 @@
 <h1 align="center">Regista</h1>
 
 <p align="center">
-  Football video analysis that runs in your browser.<br>
+  Football video analysis that runs in your browser or as a desktop app.<br>
   It watches the match, suggests what to tag, follows players and writes up what it found.
 </p>
 
@@ -16,36 +16,51 @@
   &nbsp;|&nbsp;
   <a href="https://thebenn.me/regista/?demo">Open the tagged demo</a>
   &nbsp;|&nbsp;
-  <a href="#run-it-yourself">Run it yourself</a>
+  <a href="#desktop-app">Desktop app</a>
 </p>
 
 <p align="center">
   <img src="docs/regista-analyse.gif" alt="The untagged demo match is scanned in a few seconds. Ten suggested moments appear with a reason and a confidence each, three are added with the Enter key, the second-half kick-off goes on the match clock, and the Analyst page shows the momentum chart and findings" width="880">
 </p>
 
-Your video never leaves your computer. There is no account, no upload and no server. Regista reads the file with the browser's own video decoder, analyses it on your machine, keeps your tags in local storage, and builds reels locally. The optional language model runs on your computer too.
+Your video never leaves your computer. There is no account, no upload and no server. Regista reads the file with the browser's own video decoder, finds the players with a trained detector on your machine, keeps your tags in local storage, and builds reels locally. The language model that writes match reports runs on your computer too.
+
+**Download the desktop app:** [Windows](https://github.com/BMKoscak/regista/releases/latest/download/Regista-Setup.exe) | [macOS (Apple silicon)](https://github.com/BMKoscak/regista/releases/latest/download/Regista-mac.dmg) | [Linux](https://github.com/BMKoscak/regista/releases/latest/download/Regista-linux.AppImage). It is the same app with room for language models more than ten times bigger than the browser can hold, run on your graphics card. See [Desktop app](#desktop-app).
 
 The name comes from the *regista*, the deep-lying playmaker who reads the game and directs it. In Italian the word also means film director.
 
 ## What it works out on its own
 
-Click **Analyse match** and Regista goes through the whole video in a background thread. A full match takes a few minutes on a laptop.
+Click **Analyse match** and Regista goes through the whole video in a background thread. A full match takes a few minutes with a graphics card and longer on the processor alone. You choose how closely it looks:
+
+- **Players.** [YOLOX-Nano](https://github.com/Megvii-BaseDetection/YOLOX), a 3.7 MB detector trained on everyday photos, finds every person in the picture. Regista keeps the ones standing on the pitch and learns the two shirt colours from them. It runs on any computer.
+- **Players and the ball.** YOLOX-S, a network twelve times bigger, run on the frame cut into six tiles at full resolution so the ball (often ten pixels wide) is big enough to see. This needs a graphics card the browser can use (WebGPU), which Chrome, Edge and the desktop app have. It follows the ball, which adds shots from the ball's flight and a possession share from who is nearest the ball. The ball finds the most help from a fixed, high camera, and it is the least tested part so far.
+
+Then:
 
 - It listens. Crowd noise is measured against a slowly moving baseline, so a roar stands out whether the stadium is full or half empty. A long, high roar with close-ups and replays after it is a goal. A short rise is a chance. The referee's whistle is picked out by the narrow band of pitch it sits in, and a whistle followed by stopped play becomes a foul and then a free kick.
-- It watches. Every frame is split into grass and not grass, players are found as upright shapes on the pitch, and their shirt colours are grouped into two teams. Camera movement shows fast breaks (a long, quick sweep in one direction), and both teams standing in their own halves is a kick-off.
+- It watches. Grass is measured in every frame so a green shirt is not mistaken for the pitch. Camera movement plus players sprinting shows fast breaks, and both teams standing still in their own halves is a kick-off.
+- It works without a crowd. In a Sunday league match nobody roars, so goals are found from the kick-off that follows them: a line-up with live play before it, long before half-time is due, means someone scored, and the side kicking off is the side that conceded.
 - It suggests rather than decides. Each suggestion has a confidence and a plain reason ("Crowd roar 16 dB above normal for 3 s, followed by replays and a restart whistle"). Arrow keys move through them, `Enter` adds one as a clip for the team Regista picked, `Shift`+`Enter` adds it for the other team and `Delete` skips it. Suggestions that match a clip you already tagged are left out. They also show on the timeline as dashed outlines, with the crowd noise drawn along the ruler.
 - It works out which team is which. Shirt colours are matched to your team colours, and the kick-off line-up tells it which way each team attacks, so most suggestions arrive with the right team already picked. If it gets the shirts the wrong way round, one click swaps them.
 - It marks players. The players button under the video rings every player it can see on the paused frame in their team's colour.
 - It follows a player. Pick **Follow player** in the drawing tools and click a player's feet. Regista follows them to the end of the clip, keeping to the shirt colour it saw first and stopping at a camera cut. The ring, a fading trail and the player's name show during playback and in exported reels.
 
-On the generated demo match it finds both goals, all four shots, the foul, the free kick, a fast break and the second-half kick-off, with nothing wrong in its list. Real broadcasts are harder: crowds differ, commentators shout and directors cut away. Treat the suggestions as a quick first pass that you check, not a finished analysis. Corners, saves and anything that happens quietly are often missed.
+How well it does, measured on what was available:
+
+- The generated demo match, with sound: both goals, all four shots, the foul, the free kick, a fast break and the second-half kick-off, every one with the right team and nothing wrong in the list.
+- The same match with the sound removed, as an amateur recording would be: the second goal is found from the restart, with the right scorer. The first goal is followed straight away by half-time, so there is no restart to give it away.
+- Three 30-second clips from a fixed tactical camera at professional matches, with no goals in them: no false suggestions, and both teams' shirts told apart every time, including a neon green kit on a green pitch.
+
+That is a small test set. Treat the suggestions as a quick first pass that you check, not a finished analysis. Corners, saves and anything that happens quietly are often missed. If you can share a match video with known events (your own, or one you have the rights to), open an issue: real footage is what makes the rules better.
 
 ### The analyst
 
 The **Analyst** tab turns your clips (hand tagged or accepted from the scan) into findings, each linked to the clips behind it: how each goal came about, finishing, what followed winning the ball, how often the press worked, fast breaks, set pieces, costly losses of the ball and fouls, the best spell of each side, the most involved player, territory and the loudest moments. A momentum chart shows each team's attacking moments across the match with the crowd noise under it. Click a bar or a finding to watch those clips.
 
-A local language model can then write a match report and answer questions such as "How did Northgate create their chances?". It only gets the findings and the clip log, and it cites findings by number, so every claim can be checked against the video. There are two ways to run it:
+A local language model can then write a match report and answer questions such as "How did Northgate create their chances?". It only gets the findings and the clip log, and it cites findings by number, so every claim can be checked against the video. There are three ways to run it:
 
+- In the [desktop app](#desktop-app), with [llama.cpp](https://github.com/ggml-org/llama.cpp) on your graphics card. This is the strong option: models from 4B to 35B, picked to fit your graphics memory and downloaded with one click.
 - In the browser with [WebLLM](https://github.com/mlc-ai/web-llm). Needs WebGPU (Chrome or Edge). The default model, Qwen 2.5 1.5B, is about a 1 GB download the first time and is then kept by the browser. Llama 3.2 1B and 3B are offered as lighter and stronger options.
 - With [Ollama](https://ollama.com) on the same computer. Start it with the page allowed as an origin, then pick any model you have pulled:
 
@@ -56,6 +71,29 @@ A local language model can then write a match report and answer questions such a
   On Windows, run `setx OLLAMA_ORIGINS https://thebenn.me` and restart Ollama.
 
 Small models make mistakes, which is why the findings are worked out by rules first and the model only writes them up.
+
+## Desktop app
+
+The desktop app is the website plus things a web page cannot do: it runs language models through llama.cpp on your graphics card (NVIDIA, AMD and Intel through Vulkan, Apple through Metal), and uses the strong detector whenever there is a graphics card.
+
+1. Download the installer: [Windows](https://github.com/BMKoscak/regista/releases/latest/download/Regista-Setup.exe), [macOS (Apple silicon)](https://github.com/BMKoscak/regista/releases/latest/download/Regista-mac.dmg) or [Linux](https://github.com/BMKoscak/regista/releases/latest/download/Regista-linux.AppImage).
+2. Open it. On Windows the installer puts Regista on the Start menu and the desktop and starts it; there is nothing to choose. On macOS drag it to Applications. On Linux make the file executable and run it.
+3. In the Analyst tab, pick a model and click **Download**. Regista checks your graphics memory and marks the one that fits.
+
+<p align="center">
+  <img src="docs/desktop-models.png" alt="The desktop app's match report panel listing four models with their download size, what hardware they need and a Download button, with the one that fits this computer marked" width="360">
+</p>
+
+| Model | Download | Fits |
+| --- | --- | --- |
+| Qwen 3.5 9B | about 5.7 GB | a graphics card with 8 GB, or 16 GB of memory |
+| Gemma 4 12B | about 7.4 GB | a graphics card with 10 to 12 GB |
+| Qwen 3.6 35B A3B | about 21 GB | a 24 GB graphics card, or 32 GB of memory |
+| Qwen 3.5 4B | about 2.7 GB | any computer with 8 GB of memory |
+
+"Let it think first" lets these reasoning models plan before they write: slower, and usually a sharper report.
+
+The installers are not signed yet. The first time, Windows says it protected your PC (click **More info**, then **Run anyway**) and macOS asks you to right-click the app and choose **Open**.
 
 ## What you can do with it
 
@@ -156,11 +194,12 @@ npm run dev
 
 ### How it is built
 
-React and Vite for the interface, [Mediabunny](https://mediabunny.dev) for reading and writing video through WebCodecs, and canvas for the timeline, telestrator and reel graphics. The match scan is hand-written signal processing and computer vision (an FFT, grass masks, connected components, k-means on shirt colours, block matching for camera pan) running in Web Workers. No detector model is downloaded for it. There is no backend.
+React and Vite for the interface, [Mediabunny](https://mediabunny.dev) for reading and writing video through WebCodecs, and canvas for the timeline, telestrator and reel graphics. The match scan runs in Web Workers: YOLOX through [ONNX Runtime Web](https://onnxruntime.ai) (WebGPU, or WebAssembly on the processor) finds people and the ball, and hand-written signal processing does the rest (an FFT for sound, grass masks, k-means on shirt colours, block matching for camera pan). The desktop app wraps the same build in Electron and adds [node-llama-cpp](https://github.com/withcatai/node-llama-cpp). There is no backend.
 
 ```
 src/
   analysis/
+    detector.ts     YOLOX player and ball detector, tiled, on WebGPU or WebAssembly
     scan.worker.ts  decodes the whole match in a worker: sound features, then pictures
     dsp.ts          FFT, crowd loudness, whistle detection
     vision.ts       grass, player shapes, shirt-colour teams, camera pan, cuts
@@ -177,8 +216,12 @@ src/
     draw.ts       drawing renderer shared by the editor and the exporter
     export.ts     reel export: decode clips, draw captions and drawings, encode
     stats.ts      match sheet numbers and CSV
+desktop/          Electron main process, the model list and the preload bridge
+scripts/          downloads the detector models after npm install
 tools/demo-match/ the generated demo match (simulation, renderer, audio)
 ```
+
+`npm run desktop` starts the desktop app from source. `npm run dist:desktop` builds the installer for the system you are on. Pushing a tag such as `v1.0.1` builds all three on GitHub Actions and publishes them as a release.
 
 ### The demo match
 
@@ -190,10 +233,10 @@ npm run demo:render
 
 ## Ideas that would fit
 
-Vimeo links, two camera angles side by side, tagging live from a phone on the touchline, sharing a read-only review link, a small trained detector for the ball, and a pitch map that turns camera position into real pitch coordinates. Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Vimeo links, two camera angles side by side, tagging live from a phone on the touchline, sharing a read-only review link, a detector fine-tuned on football footage, and a pitch map that turns camera position into real pitch coordinates. Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The Barlow typefaces are by Jeremy Tribby and licensed under the SIL Open Font License.
+MIT, see [LICENSE](LICENSE). The Barlow typefaces are by Jeremy Tribby and licensed under the SIL Open Font License. YOLOX and its trained weights are by Megvii and licensed under Apache 2.0. ONNX Runtime, node-llama-cpp and llama.cpp are MIT licensed. The language models are downloaded from Hugging Face under their own licences (Apache 2.0 for Qwen, the Gemma terms for Gemma).
 
 Made by [BMKoscak](https://github.com/BMKoscak).

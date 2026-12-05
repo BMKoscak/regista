@@ -24,6 +24,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        env:
+          # The website does not need the desktop app's Electron or llama.cpp binaries.
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          NODE_LLAMA_CPP_SKIP_DOWNLOAD: 'true'
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

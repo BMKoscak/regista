@@ -63,23 +63,26 @@ export function VideoStage({ onOpenVideo }: { onOpenVideo: () => void }) {
       return;
     }
     const v = videoRef.current;
-    let raf = 0;
-    let last = 0;
-    const run = () => {
-      const now = performance.now();
-      if (now - last > 120) {
-        last = now;
-        setSeen(playersOnFrame(v, store.get().project!));
-      }
-      if (playing) raf = requestAnimationFrame(run);
+    let gone = false;
+    let busy = false;
+    let timer = 0;
+    // One detection at a time; while playing, ask again as soon as the last answer is in.
+    const look = async () => {
+      if (busy || gone) return;
+      busy = true;
+      const found = await playersOnFrame(v, store.get().project!);
+      busy = false;
+      if (gone) return;
+      if (found) setSeen(found);
+      if (!v.paused) timer = window.setTimeout(look, 60);
     };
     // Wait for the seeked frame to be decoded before reading it.
-    const onSeeked = () => setSeen(playersOnFrame(v, store.get().project!));
+    const onSeeked = () => look();
     v.addEventListener('seeked', onSeeked);
-    if (playing) raf = requestAnimationFrame(run);
-    else onSeeked();
+    look();
     return () => {
-      cancelAnimationFrame(raf);
+      gone = true;
+      clearTimeout(timer);
       v.removeEventListener('seeked', onSeeked);
     };
   }, [showPlayers, playing, media, project.analysis]);

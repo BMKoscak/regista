@@ -1,0 +1,51 @@
+# Desktop installers. Built by .github/workflows/release.yml on Windows, macOS and Linux when a version tag is pushed.
+appId: me.thebenn.regista
+productName: Regista
+copyright: Copyright © 2026 BMKoscak
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - desktop/**
+  - package.json
+  # The page is already bundled into dist/; only the model runtime is needed at run time.
+  # Vulkan and CPU builds of llama.cpp cover NVIDIA, AMD and Intel graphics; the CUDA builds would triple the download.
+  - '!node_modules/@node-llama-cpp/*cuda*/**'
+  - '!dist/**/*.map'
+asarUnpack:
+  - node_modules/node-llama-cpp/**
+  - node_modules/@node-llama-cpp/**
+# node-llama-cpp ships ready-made binaries; nothing needs compiling.
+npmRebuild: false
+win:
+  target: nsis
+  files:
+    - '!node_modules/@node-llama-cpp/win-arm64*/**'
+  icon: build/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  artifactName: Regista-Setup.${ext}
+mac:
+  files:
+    - '!node_modules/@node-llama-cpp/mac-x64*/**'
+  target:
+    - target: dmg
+      arch: [arm64]
+  category: public.app-category.sports
+  icon: build/icon.png
+  artifactName: Regista-mac.${ext}
+linux:
+  target: AppImage
+  files:
+    - '!node_modules/@node-llama-cpp/linux-arm*/**'
+  category: Video
+  icon: build/icon.png
+  artifactName: Regista-linux.${ext}
+publish:
+  provider: github
+  owner: BMKoscak
+  repo: regista
+  releaseType: release

@@ -4,3 +4,5 @@ tools/demo-match/out/
 *.log
 .DS_Store
 .vite/
+public/models/*.onnx
+release/

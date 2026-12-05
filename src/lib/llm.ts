@@ -3,7 +3,52 @@
 import { useSyncExternalStore } from 'react';
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm';
 
-export type EngineKind = 'browser' | 'ollama';
+export type EngineKind = 'browser' | 'ollama' | 'desktop';
+
+// ------------------------------------------------------------------ the desktop app's bridge
+
+export interface DesktopModel {
+  id: string;
+  label: string;
+  uri: string;
+  size: number;
+  needs: string;
+  note: string;
+  minVram: number;
+  downloaded: boolean;
+}
+
+export interface DesktopInfo {
+  machine: { gpu: string | false; vram: number; ram: number; error?: string };
+  models: DesktopModel[];
+  loaded: string | null;
+  downloading: string | null;
+}
+
+interface DesktopBridge {
+  version: string;
+  platform: string;
+  llm: {
+    info(): Promise<DesktopInfo>;
+    download(id: string): Promise<{ path: string }>;
+    cancelDownload(): Promise<void>;
+    remove(id: string): Promise<void>;
+    onProgress(f: (m: { id: string; done: number; total: number }) => void): () => void;
+    generate(
+      model: string,
+      messages: ChatMsg[],
+      onChunk: (chunk: string) => void,
+      onStatus: (s: { stage: string; fraction?: number }) => void,
+      thinking?: boolean,
+    ): Promise<{ id: string; done: Promise<{ text: string }>; abort: () => void }>;
+  };
+}
+
+/** The desktop app's bridge, or null in a normal browser. */
+export const desktop: DesktopBridge | null = (globalThis as { registaDesktop?: DesktopBridge }).registaDesktop ?? null;
+
+/** Where the desktop installers are published. */
+export const DOWNLOAD_URL = 'https://github.com/BMKoscak/regista/releases/latest';
 export interface ChatMsg {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -18,6 +63,9 @@ export const BROWSER_MODELS = [
 export interface LlmState {
   kind: EngineKind;
   browserModel: string;
+  desktopModel: string;
+  /** Let reasoning models think before writing (slower, often better). */
+  thinking: boolean;
   ollamaUrl: string;
   ollamaModel: string;
   ollamaModels: string[];
@@ -36,8 +84,10 @@ const saved = (() => {
 })();
 
 let state: LlmState = {
-  kind: saved.kind ?? 'browser',
+  kind: desktop ? (saved.kind === 'ollama' ? 'ollama' : 'desktop') : saved.kind === 'ollama' ? 'ollama' : 'browser',
   browserModel: saved.browserModel ?? BROWSER_MODELS[0].id,
+  desktopModel: saved.desktopModel ?? '',
+  thinking: saved.thinking ?? false,
   ollamaUrl: saved.ollamaUrl ?? 'http://localhost:11434',
   ollamaModel: saved.ollamaModel ?? '',
   ollamaModels: [],
@@ -51,9 +101,9 @@ export const llm = {
   get: () => state,
   set(patch: Partial<LlmState>) {
     state = { ...state, ...patch };
-    const { kind, browserModel, ollamaUrl, ollamaModel } = state;
+    const { kind, browserModel, desktopModel, thinking, ollamaUrl, ollamaModel } = state;
     try {
-      localStorage.setItem('regista.llm', JSON.stringify({ kind, browserModel, ollamaUrl, ollamaModel }));
+      localStorage.setItem('regista.llm', JSON.stringify({ kind, browserModel, desktopModel, thinking, ollamaUrl, ollamaModel }));
     } catch {
       /* private mode */
     }
@@ -152,7 +202,31 @@ async function* ollamaStream(messages: ChatMsg[], signal: AbortSignal): AsyncGen
 export async function generate(messages: ChatMsg[], onText: (text: string) => void, signal: AbortSignal): Promise<string> {
   let text = '';
   try {
-    if (state.kind === 'ollama') {
+    if (state.kind === 'desktop' && desktop) {
+      if (!state.desktopModel) throw new Error('Pick and download a model first.');
+      llm.set({ status: 'loading', progress: 0, message: 'Loading the model onto the graphics card' });
+      const run = await desktop.llm.generate(
+        state.desktopModel,
+        messages,
+        (chunk) => {
+          if (state.status !== 'busy') llm.set({ status: 'busy', message: '' });
+          text += chunk;
+          onText(text);
+        },
+        (st) => {
+          if (st.stage === 'loading') llm.set({ status: 'loading', progress: st.fraction ?? 0, message: 'Loading the model onto the graphics card' });
+          if (st.stage === 'writing') llm.set({ status: 'busy', message: '' });
+        },
+        state.thinking,
+      );
+      const onAbort = () => run.abort();
+      signal.addEventListener('abort', onAbort);
+      try {
+        await run.done;
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+      }
+    } else if (state.kind === 'ollama') {
       llm.set({ status: 'busy', message: '' });
       for await (const piece of ollamaStream(messages, signal)) {
         text += piece;

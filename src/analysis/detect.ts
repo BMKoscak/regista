@@ -1,5 +1,5 @@
 // Turns scan signals into suggested tags. Every rule combines evidence and explains itself in plain words.
-import { MAX_BLOBS, ScanResult } from './scan.worker';
+import { MAX_BLOBS, ScanResult, VideoFeatures } from './scan.worker';
 import { periodAt } from '../lib/time';
 import { Analysis, MatchEvent, PeriodSuggestion, Project, Side, Suggestion, uid } from '../lib/types';
 
@@ -10,6 +10,8 @@ export interface Detection {
   teamColors: { hex: string; side: Side }[];
   /** Share of time the camera spent looking at each team's attacking half, when it could be worked out. */
   territory: { home: number; away: number } | null;
+  /** Share of time each team had the ball, when the strong detector followed it. */
+  possession: { home: number; away: number } | null;
   excitement: number[];
   camera: number[];
   sideOfCluster: [Side, Side] | null;
@@ -25,6 +27,8 @@ export function toAnalysis(scan: ScanResult, d: Detection, step: number): Analys
     teamColors: d.teamColors,
     teamModel: scan.teams && d.sideOfCluster ? { centers: scan.teams.centers, sides: d.sideOfCluster } : null,
     territory: d.territory,
+    possession: d.possession,
+    finder: scan.video?.finder ?? null,
     excitement: d.excitement,
     camera: d.camera,
   };
@@ -131,14 +135,25 @@ export function detect(scan: ScanResult, project: Project): Detection {
   }
   const ctx: Ctx = { scan, project, sideOfCluster, camPos };
 
+  // ---------------------------------------------------------------- how much the players are moving
+  // Camera-compensated movement in player heights per second. Low for a while means play has stopped.
+  const motion = v ? playerMotion(v) : null;
+  const motionLive = motion
+    ? percentile(
+        Array.from(motion).filter((x) => Number.isFinite(x)),
+        0.6,
+      )
+    : 0;
+
   // ---------------------------------------------------------------- kick-offs from team line-ups
-  const kickoffs: { t: number; leftCluster: number }[] = [];
+  const kickoffs: { t: number; leftCluster: number; kicker: number | null }[] = [];
+  const trained = v ? v.finder !== 'shapes' : false;
   if (v && scan.teams) {
     let lastK = -999;
     let runStart = -1;
     let runLeft = 0;
     for (let i = 0; i < v.count.length; i++) {
-      if (v.count[i] < 10 || v.grass[i] < 0.4) {
+      if (v.count[i] < (trained ? 6 : 10) || v.grass[i] < 0.4) {
         runStart = -1;
         continue;
       }
@@ -166,9 +181,13 @@ export function detect(scan: ScanResult, project: Project): Detection {
         if (b > best) [best, bestLeft, splitX] = [b, 1, x];
       }
       // At a kick-off the camera looks at the halfway line, so the split sits near the middle.
-      const sep = n0 < 4 || n1 < 4 || n0 + n1 < 10 || splitX < 0.25 || splitX > 0.75 ? 0 : best;
+      const few = trained ? 3 : 4;
+      const sep = n0 < few || n1 < few || n0 + n1 < (trained ? 6 : 10) || splitX < 0.25 || splitX > 0.75 ? 0 : best;
       const left = bestLeft;
-      if (sep <= 0.93 || (runStart >= 0 && left !== runLeft)) {
+      // Players stand still for a kick-off; with the trained detector we can check.
+      // With only a few players in view, insist that they are standing still.
+      const still = !motion || !trained || (n0 + n1 >= 10 ? !(motion[i] > motionLive * 1.5) : motion[i] <= motionLive * 0.6);
+      if (sep <= (trained ? 0.9 : 0.93) || !still || (runStart >= 0 && left !== runLeft)) {
         runStart = -1;
         continue;
       }
@@ -176,10 +195,22 @@ export function detect(scan: ScanResult, project: Project): Detection {
         runStart = i;
         runLeft = left;
       }
-      // Teams standing still in their own halves for most of a second.
       const t = tOfV(runStart);
-      if ((i - runStart + 1) * v.step >= 0.75 && t - lastK > 120) {
-        kickoffs.push({ t, leftCluster: left });
+      if ((i - runStart + 1) * v.step >= (trained ? 1 : 0.75) && t - lastK > 30) {
+        // The side kicking off has two players on the centre spot; the other side waits outside the circle.
+        // The camera frames the centre spot, so look for the players nearest the middle of the line-up.
+        const ys: number[] = [];
+        const ppl: { x: number; y: number; team: number }[] = [];
+        for (let j = 0; j < v.count[runStart]; j++) {
+          const k = runStart * MAX_BLOBS + j;
+          if (v.team[k] < 0) continue;
+          ys.push(v.by[k]);
+          ppl.push({ x: v.bx[k], y: v.by[k], team: v.team[k] });
+        }
+        const midY = percentile(ys, 0.5);
+        const near = ppl.map((q) => ({ d: Math.hypot(q.x - splitX, (q.y - midY) * 0.56), team: q.team })).sort((p, q) => p.d - q.d);
+        const kicker = near.length >= 2 && near[0].team === near[1].team ? near[0].team : (near[0]?.team ?? null);
+        kickoffs.push({ t, leftCluster: left, kicker });
         lastK = t;
       }
     }
@@ -262,18 +293,50 @@ export function detect(scan: ScanResult, project: Project): Detection {
   const longWhistles = whistles.filter((w) => w.len >= 0.8 || w.blasts >= 3);
   const restartWhistles = new Set<(typeof whistles)[number]>();
   const periodTimes: number[] = [];
-  for (const k of kickoffs) {
+  const kickerSide = (k: (typeof kickoffs)[number]): Side | null => (k.kicker !== null && sideOfCluster ? sideOfCluster[k.kicker] : null);
+  let periodStart = 0;
+  kickoffs.forEach((k, idx) => {
     // The referee whistles once the teams are set, a few seconds after they line up.
     const blow = whistles.find((w) => w.t > k.t - 1 && w.t < k.t + 12);
     const t = blow ? blow.t : k.t;
-    // A line-up soon after a goal, with no half-time whistle in between, is the restart.
-    const goal = goalTimes.find((g) => g < k.t && k.t - g < 180);
-    if (goal !== undefined && !longWhistles.some((w) => w.t > goal && w.t < k.t)) {
+    const prev = idx > 0 ? kickoffs[idx - 1].t : 0;
+    const halfTime = longWhistles.some((w) => w.t > prev && w.t < k.t && k.t - w.t < 900);
+    // The most recent goal heard before this line-up, with no other kick-off in between.
+    const goal = [...goalTimes].reverse().find((g) => g < k.t && k.t - g < 180 && !kickoffs.some((o) => o !== k && o.t > g && o.t < k.t));
+    const kicking = kickerSide(k);
+    if (goal !== undefined && !halfTime) {
+      // The restart after a goal we heard. The side kicking off conceded it.
       if (blow) restartWhistles.add(blow);
-      continue;
+      if (kicking) {
+        const g = out.find((x) => x.tag === 'Goal' && Math.abs(x.time - (goal - 1)) < 1.5);
+        if (g && g.team !== (kicking === 'home' ? 'away' : 'home')) {
+          g.team = kicking === 'home' ? 'away' : 'home';
+          g.reason += `; ${kicking === 'home' ? 'home' : 'away'} side kicked off after it`;
+        }
+      }
+      return;
     }
+    // No roar to go on (an amateur match, or no crowd). A kick-off with live play before it, long before
+    // half-time could be due, is the restart after a goal.
+    const playedBefore = k.t - Math.max(prev, periodStart);
+    const firstLook = idx === 0 && k.t < 20;
+    if (!halfTime && !firstLook && playedBefore > 25 && k.t - periodStart < 2400 && (idx > 0 || k.t > 60)) {
+      if (blow) restartWhistles.add(blow);
+      const scorer: Side | null = kicking ? (kicking === 'home' ? 'away' : 'home') : null;
+      const gt = goalMomentBefore(k.t);
+      push(
+        'Goal',
+        gt,
+        kicking ? 0.6 : 0.45,
+        `Both teams lined up for a kick-off at ${clock(k.t)} with play before it${kicking ? `, and ${kicking === 'home' ? 'the home' : 'the away'} side kicked off` : ''}: a goal was scored just before`,
+        scorer,
+      );
+      goalTimes.push(gt + 1);
+      return;
+    }
+    periodStart = k.t;
     periodTimes.push(t);
-  }
+  });
   periodTimes.sort((x, y) => x - y);
   // A line-up with play before it (and no 1st-half line-up found) starts a later period.
   const offset = periodTimes.length && periodTimes[0] > 20 ? 1 : 0;
@@ -288,6 +351,54 @@ export function detect(scan: ScanResult, project: Project): Detection {
       reason: 'Both teams lined up in their own halves for the kick-off',
     });
   });
+
+  // ---------------------------------------------------------------- the ball: shots and possession
+  let possession: { home: number; away: number } | null = null;
+  if (v && v.ballX.some((x) => x >= 0)) {
+    // A "ball" that sits in the same spot for two seconds is a penalty spot or a mark on a board.
+    const still = Math.round(2 / v.step);
+    for (let i = 0; i + still <= v.ballX.length; i++) {
+      let same = true;
+      for (let j = i + 1; j < i + still && same; j++) same = v.ballX[j] >= 0 && Math.abs(v.ballX[j] - v.ballX[i]) < 0.004 && Math.abs(v.ballY[j] - v.ballY[i]) < 0.004;
+      if (same && v.ballX[i] >= 0) for (let j = i; j < i + still; j++) v.ballX[j] = v.ballY[j] = -1;
+    }
+    let home = 0;
+    let away = 0;
+    let last = -1;
+    for (let i = 0; i < v.ballX.length; i++) {
+      if (v.ballX[i] < 0) continue;
+      // Whoever is nearest the ball has it, if they are close enough.
+      let best = Infinity;
+      let team = -1;
+      for (let j = 0; j < v.count[i]; j++) {
+        const k = i * MAX_BLOBS + j;
+        const d = Math.hypot(v.bx[k] - v.ballX[i], (v.by[k] - v.ballY[i]) * 0.56) / Math.max(0.02, v.bh[k]);
+        if (d < best) [best, team] = [d, v.team[k]];
+      }
+      if (best < 1.2 && team >= 0 && sideOfCluster) sideOfCluster[team] === 'home' ? home++ : away++;
+      // A shot: the ball flies fast towards the end of the pitch the camera is looking at.
+      if (last >= 0 && i - last <= Math.round(1.5 / v.step)) {
+        const dt = (i - last) * v.step;
+        const panShift = v.pan.slice(last + 1, i + 1).reduce((p, q) => p + q, 0) * v.step;
+        const vx = (v.ballX[i] - v.ballX[last] + panShift) / dt;
+        const vy = (v.ballY[i] - v.ballY[last]) / dt;
+        const pos = camPos ? camPos[i] : 0.5;
+        const towardEnd = (pos > 0.65 && vx > 0) || (pos < 0.35 && vx < 0);
+        if (towardEnd && Math.hypot(vx, vy * 0.56) > 0.22) {
+          const t = tOfV(last);
+          push(
+            'Shot',
+            t,
+            0.35 + Math.min(0.2, Math.hypot(vx, vy) / 3),
+            `The ball was struck hard towards the ${vx > 0 ? 'right' : 'left'}-hand goal`,
+            teamAttacking(ctx, t, vx > 0 ? 'right' : 'left'),
+          );
+        }
+      }
+      last = i;
+    }
+    if (home + away >= 20) possession = { home: home / (home + away), away: away / (home + away) };
+  }
 
   // ---------------------------------------------------------------- whistles: fouls and free kicks
   for (const w of whistles) {
@@ -331,7 +442,10 @@ export function detect(scan: ScanResult, project: Project): Detection {
       let j = i;
       while (j < sp.length && Math.sign(sp[j]) === dir && Math.abs(sp[j]) > 0.07) j++;
       const dur = (j - i) * v.step;
-      if (dur >= 2.5) {
+      // With the trained detector, a real break also has players sprinting, not just the camera turning.
+      const run = motion ? Array.from(motion.subarray(i, j)).filter((x) => Number.isFinite(x)) : [];
+      const sprint = !motion || !trained || (run.length > 0 && run.reduce((p, q) => p + q, 0) / run.length > motionLive * 1.1);
+      if (dur >= 2.5 && sprint) {
         const t = tOfV(i);
         const team = teamAttacking(ctx, t, dir > 0 ? 'right' : 'left');
         const speed = Math.max(...Array.from(sp.subarray(i, j), Math.abs));
@@ -397,9 +511,24 @@ export function detect(scan: ScanResult, project: Project): Detection {
     }
   }
 
-  return { suggestions: merged, periods, teamColors, territory, excitement: excitementPerSec, camera: cameraPerSec, sideOfCluster };
+  return { suggestions: merged, periods, teamColors, territory, possession, excitement: excitementPerSec, camera: cameraPerSec, sideOfCluster };
 
   // ---------------------------------------------------------------- helpers using the scan
+
+  /** The likely moment of a goal before a restart: the last time play was at one end of the pitch. */
+  function goalMomentBefore(t: number) {
+    if (!v || !camPos) return Math.max(0, t - 40);
+    for (let i = vIndex(t - 8); i > vIndex(t - 150); i--) {
+      if (v.grass[i] > 0.4 && (camPos[i] > 0.75 || camPos[i] < 0.25)) return Math.max(0, tOfV(i) - 1);
+    }
+    return Math.max(0, t - 40);
+  }
+
+  function clock(t: number) {
+    const m = Math.floor(t / 60);
+    const sec = Math.floor(t % 60);
+    return `${m}:${String(sec).padStart(2, '0')}`;
+  }
 
   /** Which team attacks toward the given side of the picture at time t. */
   function teamAttacking(c: Ctx, t: number, side: 'left' | 'right'): Side | null {
@@ -488,4 +617,37 @@ export function detect(scan: ScanResult, project: Project): Detection {
     }
     return { score, text: parts.length ? `, followed by ${parts.join(' and ')}` : '' };
   }
+}
+
+function percentile(xs: number[], q: number) {
+  if (!xs.length) return 0;
+  const sorted = [...xs].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
+}
+
+/**
+ * How fast the players move between samples, after taking the camera's turn out, in player heights per
+ * second. Each player is matched to the nearest player of the same team in the previous sample.
+ */
+export function playerMotion(v: VideoFeatures): Float32Array {
+  const n = v.count.length;
+  const out = new Float32Array(n).fill(NaN);
+  for (let i = 1; i < n; i++) {
+    if (v.count[i] < 4 || v.count[i - 1] < 4 || v.cut[i] > 0.35) continue;
+    const shift = -v.pan[i] * v.step;
+    const speeds: number[] = [];
+    for (let j = 0; j < v.count[i]; j++) {
+      const k = i * MAX_BLOBS + j;
+      let best = Infinity;
+      for (let q = 0; q < v.count[i - 1]; q++) {
+        const kq = (i - 1) * MAX_BLOBS + q;
+        if (v.team[k] >= 0 && v.team[kq] >= 0 && v.team[k] !== v.team[kq]) continue;
+        const d = Math.hypot(v.bx[k] - (v.bx[kq] + shift), (v.by[k] - v.by[kq]) * 0.5625);
+        if (d < best) best = d;
+      }
+      if (best < 0.06) speeds.push(best / Math.max(0.02, v.bh[k]) / v.step);
+    }
+    if (speeds.length >= 4) out[i] = percentile(speeds, 0.6);
+  }
+  return out;
 }

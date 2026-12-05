@@ -1,7 +1,8 @@
 // Scans a whole match off the main thread: sound first (fast), then the picture.
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input, UrlSource } from 'mediabunny';
 import { AudioAnalyser, AudioFeatures } from './dsp';
-import { FrameScratch, GH, GW, VH, VW, analyseFrame, estimatePan, histDistance, histogram, learnTeams, teamOf, toGrey } from './vision';
+import { FrameScratch, GH, GW, VH, VW, analyseFrame, estimatePan, histDistance, histogram, learnTeams, pitchUnder, shirtColour, teamOf, toGrey } from './vision';
+import { BALL, Detector, DetectorTier, PERSON, TIERS } from './detector';
 
 export const MAX_BLOBS = 40;
 
@@ -14,10 +15,17 @@ export interface VideoFeatures {
   pan: Float32Array;
   residual: Float32Array;
   count: Uint8Array;
-  /** MAX_BLOBS entries per sample. */
+  /** MAX_BLOBS entries per sample: centre x, feet y and height of each player, normalised. */
   bx: Float32Array;
   by: Float32Array;
+  bh: Float32Array;
   team: Int8Array;
+  /** Ball position per sample, or -1 when it was not seen. Only the strong detector looks for it. */
+  ballX: Float32Array;
+  ballY: Float32Array;
+  /** Which player finder ran: the trained detector, or shape rules as a fallback. */
+  finder: DetectorTier | 'shapes';
+  backend: string;
 }
 
 export interface ScanResult {
@@ -27,8 +35,11 @@ export interface ScanResult {
   duration: number;
 }
 
-export type ScanRequest = { type: 'scan'; source: Blob | string; step: number; audio: boolean; video: boolean };
-export type ScanMessage = { type: 'progress'; stage: 'sound' | 'picture' | 'teams'; fraction: number } | { type: 'done'; result: ScanResult } | { type: 'error'; message: string };
+export type ScanRequest = { type: 'scan'; source: Blob | string; step: number; audio: boolean; video: boolean; tier: DetectorTier | null; base: string };
+export type ScanMessage =
+  | { type: 'progress'; stage: 'sound' | 'picture' | 'teams' | 'model'; fraction: number; backend?: string }
+  | { type: 'done'; result: ScanResult }
+  | { type: 'error'; message: string };
 
 const post = (m: ScanMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 let cancelled = false;
@@ -46,7 +57,19 @@ self.onmessage = async (e: MessageEvent<ScanRequest | { type: 'cancel' }>) => {
     if (result.audio) transfer.push(result.audio.loud.buffer, result.audio.whistle.buffer);
     if (result.video) {
       const v = result.video;
-      transfer.push(v.grass.buffer, v.cut.buffer, v.pan.buffer, v.residual.buffer, v.count.buffer, v.bx.buffer, v.by.buffer, v.team.buffer);
+      transfer.push(
+        v.grass.buffer,
+        v.cut.buffer,
+        v.pan.buffer,
+        v.residual.buffer,
+        v.count.buffer,
+        v.bx.buffer,
+        v.by.buffer,
+        v.bh.buffer,
+        v.team.buffer,
+        v.ballX.buffer,
+        v.ballY.buffer,
+      );
     }
     post({ type: 'done', result }, transfer);
   } catch (err) {
@@ -99,6 +122,15 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
   // ---------------------------------------------------------------- picture
   const vTrack = req.video ? await input.getPrimaryVideoTrack() : null;
   if (vTrack && (await vTrack.canDecode())) {
+    let det: Detector | null = null;
+    if (req.tier) {
+      post({ type: 'progress', stage: 'model', fraction: 0 });
+      try {
+        det = await Detector.create(req.base, req.tier);
+      } catch {
+        det = null; // the shape rules below still work
+      }
+    }
     const step = req.step;
     const n = Math.max(1, Math.floor(duration / step));
     const v: VideoFeatures = {
@@ -111,10 +143,22 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
       count: new Uint8Array(n),
       bx: new Float32Array(n * MAX_BLOBS),
       by: new Float32Array(n * MAX_BLOBS),
+      bh: new Float32Array(n * MAX_BLOBS),
       team: new Int8Array(n * MAX_BLOBS).fill(-1),
+      ballX: new Float32Array(n).fill(-1),
+      ballY: new Float32Array(n).fill(-1),
+      finder: det ? (req.tier as DetectorTier) : 'shapes',
+      backend: det ? det.backend : 'none',
     };
+    post({ type: 'progress', stage: 'picture', fraction: 0, backend: v.backend });
     const colors = new Uint8Array(n * MAX_BLOBS * 3);
-    const sink = new CanvasSink(vTrack, { width: VW, height: VH, fit: 'fill', poolSize: 1 });
+    const aspect = vTrack.displayWidth / vTrack.displayHeight;
+    // The strong tier enlarges smaller videos too: the ball is only a few pixels across in 720p.
+    const FW = det ? (req.tier === 'strong' ? TIERS.strong.frameWidth : Math.min(TIERS[req.tier!].frameWidth, vTrack.displayWidth)) : VW;
+    const FH = det ? Math.round(FW / aspect) : VH;
+    const sink = new CanvasSink(vTrack, { width: FW, height: FH, fit: 'fill', poolSize: 1 });
+    const small = det ? new OffscreenCanvas(VW, VH) : null;
+    const sctx = small?.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | undefined;
     const scratch = new FrameScratch();
     let prevGrey = new Float32Array(GW * GH);
     let grey = new Float32Array(GW * GH);
@@ -124,12 +168,18 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
     let i = 0;
     for await (const wc of sink.canvasesAtTimestamps(stamps)) {
       if (cancelled) {
+        det?.release();
         input.dispose();
         return null;
       }
       if (wc) {
-        const ctx = (wc.canvas as OffscreenCanvas).getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
-        const px = ctx.getImageData(0, 0, VW, VH).data;
+        const canvas = wc.canvas as OffscreenCanvas;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
+        let px: Uint8ClampedArray;
+        if (sctx) {
+          sctx.drawImage(canvas, 0, 0, VW, VH);
+          px = sctx.getImageData(0, 0, VW, VH).data;
+        } else px = ctx.getImageData(0, 0, VW, VH).data;
         const fa = analyseFrame(px, scratch);
         v.grass[i] = fa.grass;
         toGrey(px, grey);
@@ -140,23 +190,55 @@ async function scan(req: ScanRequest): Promise<ScanResult | null> {
           v.residual[i] = pr.residual;
           v.cut[i] = histDistance(prevHist, hist);
         }
-        const blobs = fa.blobs.sort((a, b) => b.area - a.area).slice(0, MAX_BLOBS);
-        v.count[i] = blobs.length;
-        blobs.forEach((b, j) => {
-          const k = i * MAX_BLOBS + j;
-          v.bx[k] = b.x;
-          v.by[k] = b.y;
-          colors[k * 3] = b.r;
-          colors[k * 3 + 1] = b.g;
-          colors[k * 3 + 2] = b.b;
-        });
+        if (det && fa.grass > 0.25) {
+          // The trained detector: people standing on the pitch, and the ball.
+          const big = ctx.getImageData(0, 0, FW, FH).data;
+          const found = await det.detect(big, FW, FH);
+          const people = found
+            .filter((d) => d.cls === PERSON && d.y1 - d.y0 < 0.45 && pitchUnder(scratch.mask, (d.x0 + d.x1) / 2, Math.min(0.995, d.y1)) > 0.55)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, MAX_BLOBS);
+          let j = 0;
+          for (const d of people) {
+            const c = shirtColour(big, FW, FH, d.x0, d.y0, d.x1, d.y1, fa.grassRGB);
+            if (!c) continue;
+            const k = i * MAX_BLOBS + j++;
+            v.bx[k] = (d.x0 + d.x1) / 2;
+            v.by[k] = d.y1;
+            v.bh[k] = d.y1 - d.y0;
+            colors[k * 3] = c[0];
+            colors[k * 3 + 1] = c[1];
+            colors[k * 3 + 2] = c[2];
+          }
+          v.count[i] = j;
+          const ball = found
+            .filter((d) => d.cls === BALL && d.x1 - d.x0 < 0.03 && pitchUnder(scratch.mask, (d.x0 + d.x1) / 2, (d.y0 + d.y1) / 2) > 0.3)
+            .sort((a, b) => b.score - a.score)[0];
+          if (ball) {
+            v.ballX[i] = (ball.x0 + ball.x1) / 2;
+            v.ballY[i] = (ball.y0 + ball.y1) / 2;
+          }
+        } else if (!det) {
+          const blobs = fa.blobs.sort((a, b) => b.area - a.area).slice(0, MAX_BLOBS);
+          v.count[i] = blobs.length;
+          blobs.forEach((b, j) => {
+            const k = i * MAX_BLOBS + j;
+            v.bx[k] = b.x;
+            v.by[k] = b.y;
+            v.bh[k] = b.h;
+            colors[k * 3] = b.r;
+            colors[k * 3 + 1] = b.g;
+            colors[k * 3 + 2] = b.b;
+          });
+        }
         [prevGrey, grey] = [grey, prevGrey];
         [prevHist, hist] = [hist, prevHist];
       }
       i++;
-      if (i % 20 === 0) post({ type: 'progress', stage: 'picture', fraction: i / n });
+      if (i % (det ? 4 : 20) === 0) post({ type: 'progress', stage: 'picture', fraction: i / n, backend: v.backend });
       if (i >= n) break;
     }
+    det?.release();
 
     // Learn the two shirt colours from wide shots, then label every player.
     post({ type: 'progress', stage: 'teams', fraction: 0 });

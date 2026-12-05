@@ -1,0 +1,61 @@
+name: Desktop release
+
+# Push a tag like v1.0.0 to build the installers on all three systems and publish them as a GitHub release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Build the installer
+        run: npx electron-builder --publish never
+        env:
+          # No signing certificates: Windows and macOS will ask once before the first launch.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            release/Regista-Setup.exe
+            release/Regista-mac.dmg
+            release/Regista-linux.AppImage
+          if-no-files-found: ignore
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Regista ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          files: installers/*
+          body: |
+            Download the installer for your computer and open it. That is the whole install.
+
+            - Windows: `Regista-Setup.exe`. Windows may say it protected your PC because the installer is not signed. Click "More info", then "Run anyway".
+            - macOS (Apple silicon): `Regista-mac.dmg`. Drag Regista to Applications, then right-click it and choose Open the first time.
+            - Linux: `Regista-linux.AppImage`. Make it executable and run it.
+
+            The app downloads the AI model you pick the first time you use the match report. Your video never leaves your computer.

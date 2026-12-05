@@ -1,6 +1,6 @@
 // Player markers on the paused frame, and players followed through a clip.
-import { analyseFrame, FrameScratch, learnTeams, teamOf, VH, VW } from '../analysis/vision';
 import type { TrackMessage, TrackRequest } from '../analysis/track.worker';
+import type { PlayersReply, PlayersRequest } from '../analysis/players.worker';
 import { commit, exportSource, store, toast } from './store';
 import { player } from './player';
 import { Project, Side, Tracker, uid } from './types';
@@ -15,51 +15,56 @@ export interface SeenPlayer {
   side: Side | null;
 }
 
-let grab: HTMLCanvasElement | null = null;
-let scratch: FrameScratch | null = null;
+let finder: Worker | null = null;
+let ask = 0;
+const waiting = new Map<number, (r: PlayersReply) => void>();
 
-/** Find players in the frame the video element is showing. Null when the frame cannot be read. */
-export function playersOnFrame(video: HTMLVideoElement, p: Project): SeenPlayer[] | null {
+/** Find players in the frame the video element is showing, with the trained detector in a worker. */
+export async function playersOnFrame(video: HTMLVideoElement, p: Project): Promise<SeenPlayer[] | null> {
   if (!video.videoWidth) return null;
-  grab ??= document.createElement('canvas');
-  grab.width = VW;
-  grab.height = VH;
-  const ctx = grab.getContext('2d', { willReadFrequently: true })!;
+  let frame: ImageBitmap;
   try {
-    ctx.drawImage(video, 0, 0, VW, VH);
-    const px = ctx.getImageData(0, 0, VW, VH).data;
-    scratch ??= new FrameScratch();
-    const fa = analyseFrame(px, scratch);
-    if (fa.grass < 0.3) return [];
-    const model = p.analysis?.teamModel;
-    let sides: (Side | null)[];
-    if (model) {
-      sides = fa.blobs.map((b) => {
-        const k = teamOf(model, b.r, b.g, b.b);
-        return k < 0 ? null : model.sides[k];
-      });
-    } else {
-      // No scan yet: learn the two shirt colours from this frame alone and match them to the kits.
-      const tm = learnTeams(
-        fa.blobs.flatMap((b) => Array.from({ length: 4 }, () => [b.r, b.g, b.b] as [number, number, number])),
-        3,
-      );
-      sides = fa.blobs.map((b) => {
-        if (!tm) return null;
-        const k = teamOf(tm, b.r, b.g, b.b);
-        if (k < 0) return null;
-        const c = tm.colors[k];
-        const kit = (s: Side) => {
-          const n = parseInt(p.teams[s].color.slice(1), 16);
-          return Math.hypot(((n >> 16) & 255) - c[0], ((n >> 8) & 255) - c[1], (n & 255) - c[2]);
-        };
-        return kit('home') <= kit('away') ? 'home' : 'away';
-      });
-    }
-    return fa.blobs.map((b, i) => ({ x: b.x, y: b.y, h: b.h, side: sides[i] }));
+    frame = await createImageBitmap(video);
   } catch {
-    return null; // a link without CORS taints the canvas
+    return null; // a link without CORS cannot be read
   }
+  if (!finder) {
+    finder = new Worker(new URL('../analysis/players.worker.ts', import.meta.url), { type: 'module' });
+    finder.onmessage = (e: MessageEvent<PlayersReply>) => {
+      waiting.get(e.data.id)?.(e.data);
+      waiting.delete(e.data.id);
+    };
+  }
+  const id = ++ask;
+  const model = p.analysis?.teamModel ?? null;
+  const base = new URL(import.meta.env.BASE_URL, location.href).href;
+  const reply = await new Promise<PlayersReply>((resolve) => {
+    waiting.set(id, resolve);
+    finder!.postMessage({ id, frame, base, centers: model?.centers ?? null } satisfies PlayersRequest, [frame]);
+  });
+  // A newer frame was asked for in the meantime.
+  if (id !== ask || 'error' in reply) return null;
+  const kitSide = (c: [number, number, number]): Side => {
+    const dist = (s: Side) => {
+      const n = parseInt(p.teams[s].color.slice(1), 16);
+      return Math.hypot(((n >> 16) & 255) - c[0], ((n >> 8) & 255) - c[1], (n & 255) - c[2]);
+    };
+    return dist('home') <= dist('away') ? 'home' : 'away';
+  };
+  return reply.players.map((q) => {
+    let side: Side | null = null;
+    if (q.team >= 0) {
+      if (model) side = model.sides[q.team];
+      else if (reply.colors) {
+        const mine = reply.colors[q.team];
+        const other = reply.colors[1 - q.team];
+        const a = kitSide(mine);
+        // Two shirts that both look like one kit: decide by which is closer.
+        side = a !== kitSide(other) ? a : q.team === 0 ? 'home' : 'away';
+      }
+    }
+    return { x: q.x, y: q.y, h: q.h, side };
+  });
 }
 
 export function renderPlayerMarks(ctx: CanvasRenderingContext2D, list: SeenPlayer[], W: number, H: number, p: Project) {
@@ -159,7 +164,7 @@ export async function followFrom(at: [number, number], color: string) {
   const start = player.time;
   const ev = p.events.find((e) => e.id === s.selectedEventId && e.start <= start && e.end > start);
   const end = Math.min(p.video?.duration ?? start + 12, ev ? ev.end : start + 12);
-  const step = 1 / 12;
+  const step = 1 / 8;
   const label = ev ? (playerLabel(p, ev) ?? '') : '';
   store.set({ following: { fraction: 0 } });
   const worker = new Worker(new URL('../analysis/track.worker.ts', import.meta.url), { type: 'module' });
@@ -175,7 +180,7 @@ export async function followFrom(at: [number, number], color: string) {
         if (m.data.type === 'error') reject(new Error(m.data.message));
       };
       worker.onerror = (e) => reject(new Error(e.message || 'Tracking stopped.'));
-      const req: TrackRequest = { source, start, end, step, at };
+      const req: TrackRequest = { source, start, end, step, at, base: new URL(import.meta.env.BASE_URL, location.href).href };
       worker.postMessage(req);
     });
     if (!result.found || result.pts.filter(Boolean).length < 6) {

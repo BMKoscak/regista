@@ -1,5 +1,6 @@
 // Main-thread side of the match scanner.
 import type { ScanMessage, ScanRequest, ScanResult } from './scan.worker';
+import type { DetectorTier } from './detector';
 
 export type { ScanResult } from './scan.worker';
 
@@ -8,14 +9,18 @@ export interface ScanHandle {
   cancel: () => void;
 }
 
-export function startScan(source: Blob | string, opts: { step: number; audio: boolean; video: boolean }, onProgress: (stage: string, fraction: number) => void): ScanHandle {
+export function startScan(
+  source: Blob | string,
+  opts: { step: number; audio: boolean; video: boolean; tier: DetectorTier | null; base: string },
+  onProgress: (stage: string, fraction: number, backend?: string) => void,
+): ScanHandle {
   const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
   let rejectFn: (e: Error) => void = () => undefined;
   const promise = new Promise<ScanResult>((resolve, reject) => {
     rejectFn = reject;
     worker.onmessage = (e: MessageEvent<ScanMessage>) => {
       const m = e.data;
-      if (m.type === 'progress') onProgress(m.stage, m.fraction);
+      if (m.type === 'progress') onProgress(m.stage, m.fraction, m.backend);
       if (m.type === 'done') {
         worker.terminate();
         resolve(m.result);
